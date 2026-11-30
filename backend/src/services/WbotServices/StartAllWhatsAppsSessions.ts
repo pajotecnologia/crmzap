@@ -23,7 +23,8 @@ export const StartAllWhatsAppsSessions = async (
         return;
       }
 
-      if (whatsapp.channel === "whatsapp" && whatsapp.status !== "DISCONNECTED") {
+      // Reconecta sessões ativas ou temporariamente desconectadas (se houver credenciais salvas, restabelece a conexão)
+      if (whatsapp.channel === "whatsapp" && whatsapp.status !== "qrcode") {
         try {
           return await StartWhatsAppSession(whatsapp, companyId);
         } catch (sessionErr) {

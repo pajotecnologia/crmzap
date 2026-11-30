@@ -55,8 +55,8 @@ const sessions: Session[] = [];
 
 const retriesQrCodeMap = new Map<number, number>();
 
-/** Refresh preventivo a cada 1h — reconecta sem logout para manter sessão estável */
-const SESSION_KEEPALIVE_MS = 60 * 60 * 1000;
+/** Keep-alive a cada 2 minutos: envia presença periódica para manter NAT/WebSocket ativos sem derrubar a conexão */
+const SESSION_KEEPALIVE_MS = 2 * 60 * 1000;
 const sessionRefreshTimers = new Map<number, NodeJS.Timeout>();
 const sessionRefreshInProgress = new Set<number>();
 const preventiveRefreshIds = new Set<number>();
@@ -69,45 +69,52 @@ const clearSessionRefreshTimer = (whatsappId: number): void => {
   }
 };
 
-export const refreshWbotSession = async (whatsappId: number): Promise<void> => {
-  if (sessionRefreshInProgress.has(whatsappId)) return;
-
-  const whatsapp = await Whatsapp.findByPk(whatsappId);
-  if (
-    !whatsapp ||
-    whatsapp.status !== "CONNECTED" ||
-    whatsapp.channel === "whatsapp_oficial"
-  ) {
+export const pingWbotSession = async (whatsappId: number): Promise<void> => {
+  const sessionIndex = sessions.findIndex(s => s.id === whatsappId);
+  if (sessionIndex === -1) {
+    // Se a sessão sumiu da memória mas no banco consta como CONNECTED, restaura
+    const fresh = await Whatsapp.findByPk(whatsappId);
+    if (fresh && fresh.status === "CONNECTED" && fresh.channel === "whatsapp") {
+      logger.info(
+        `[WBOT-KEEPALIVE] Sessão ${fresh.name} (id=${whatsappId}) ausente da memória; restaurando conexão...`
+      );
+      try {
+        await StartWhatsAppSession(fresh, fresh.companyId);
+      } catch (e) {
+        logger.error(`[WBOT-KEEPALIVE] Falha ao restaurar sessão id=${whatsappId}: ${e}`);
+      }
+    }
     return;
   }
 
-  const sessionIndex = sessions.findIndex(s => s.id === whatsappId);
-  if (sessionIndex === -1) return;
-
-  sessionRefreshInProgress.add(whatsappId);
-  preventiveRefreshIds.add(whatsappId);
+  const sock = sessions[sessionIndex];
   try {
-    logger.info(
-      `[WBOT] Refresh preventivo da sessão ${whatsapp.name} (id=${whatsappId}) — mantém credenciais`
-    );
-    removeWbot(whatsappId, false);
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    const fresh = await Whatsapp.findByPk(whatsappId);
-    if (fresh) {
-      await StartWhatsAppSession(fresh, fresh.companyId);
+    if (sock.ws && (sock.ws as any).readyState === 1) {
+      await sock.sendPresenceUpdate("available");
+      logger.debug(`[WBOT-KEEPALIVE] Ping de presença enviado para id=${whatsappId}`);
+    } else {
+      logger.warn(
+        `[WBOT-KEEPALIVE] WebSocket id=${whatsappId} não está aberto (estado: ${(sock.ws as any)?.readyState}). Reconectando...`
+      );
+      removeWbot(whatsappId, false);
+      const fresh = await Whatsapp.findByPk(whatsappId);
+      if (fresh && fresh.channel === "whatsapp") {
+        await StartWhatsAppSession(fresh, fresh.companyId);
+      }
     }
   } catch (err) {
-    logger.error(`[WBOT] Erro no refresh preventivo id=${whatsappId}: ${err}`);
-  } finally {
-    sessionRefreshInProgress.delete(whatsappId);
-    preventiveRefreshIds.delete(whatsappId);
+    logger.warn(`[WBOT-KEEPALIVE] Aviso ping id=${whatsappId}: ${err}`);
   }
+};
+
+export const refreshWbotSession = async (whatsappId: number): Promise<void> => {
+  await pingWbotSession(whatsappId);
 };
 
 const scheduleSessionKeepAlive = (whatsapp: Whatsapp): void => {
   clearSessionRefreshTimer(whatsapp.id);
   const timer = setInterval(() => {
-    refreshWbotSession(whatsapp.id).catch(err => logger.error(err));
+    pingWbotSession(whatsapp.id).catch(err => logger.error(`[WBOT-KEEPALIVE] erro: ${err}`));
   }, SESSION_KEEPALIVE_MS);
   sessionRefreshTimers.set(whatsapp.id, timer);
 };
@@ -320,11 +327,12 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         keys: state.keys,
       },
       browser: [browserClientName, "Chrome", "10.0"],
-      syncFullHistory: true,
+      syncFullHistory: false,
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      keepAliveIntervalMs: 10000,
-      retryRequestDelayMs: 250,
+      keepAliveIntervalMs: 25000,
+      retryRequestDelayMs: 500,
+      markOnlineOnConnect: false,
       cachedGroupMetadata: async (jid) => {
         const cachedGroupMetadata = await getGroupMetadataCache(whatsapp.id, jid)
 
@@ -505,11 +513,12 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
           );
           
           const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
+          const isLoggedOut = statusCode === 403 || statusCode === DisconnectReason.loggedOut;
 
-          if (statusCode === 403) {
-            await whatsapp.update({ status: "PENDING", session: "" });
+          if (isLoggedOut) {
+            logger.warn(`[WBOT] Sessão ${name} foi deslogada no celular ou revogada (status ${statusCode}). Limpando credenciais.`);
+            await whatsapp.update({ status: "PENDING", session: "", qrcode: "" });
             await DeleteBaileysService(whatsapp.id);
-            // await deleteFolder(folderSessions);
             await cacheLayer.delFromPattern(`sessions:${whatsapp.id}:*`);
             io.of("/" + String(companyId))
               .emit(`company-${whatsapp.companyId}-whatsappSession`, {
@@ -517,44 +526,41 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                 session: whatsapp
               });
             removeWbot(id, false);
-          } else if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
-            // Erro 515 (Stream Errored): Reiniciar sessão automaticamente
-            logger.info(`[WBOT] Reiniciando sessão devido a erro 515 (Stream Errored) para ${name}`);
-            removeWbot(id, false);
-            setTimeout(() => StartWhatsAppSession(whatsapp, whatsapp.companyId), 2000);
-          } else if (
-            statusCode !== DisconnectReason.loggedOut
-          ) {
-            if (preventiveRefreshIds.has(id)) {
-              logger.info(`[WBOT] Close durante refresh preventivo ${name} — status mantido`);
-            } else {
-              await whatsapp.update({ status: "DISCONNECTED", qrcode: "" });
-              io.of("/" + String(companyId))
-                .emit(`company-${whatsapp.companyId}-whatsappSession`, {
-                  action: "update",
-                  session: whatsapp
-                });
-              removeWbot(id, false);
-            }
-            // setTimeout(
-            //   () => StartWhatsAppSession(whatsapp, whatsapp.companyId),
-            //   2000
-            // );
           } else {
-            await whatsapp.update({ status: "PENDING", session: "" });
-            await DeleteBaileysService(whatsapp.id);
-            // await deleteFolder(folderSessions);
-            await cacheLayer.delFromPattern(`sessions:${whatsapp.id}:*`);
-            io.of(String(companyId))
+            // Quedas de rede temporárias, 515 (Stream Errored), timeout, connectionLost, connectionClosed, etc.
+            const isStreamError = statusCode === DisconnectReason.restartRequired || statusCode === 515;
+            logger.warn(
+              `[WBOT] Conexão ${name} fechada temporariamente (status ${statusCode}, streamError: ${isStreamError}). Reconectando automaticamente...`
+            );
+            removeWbot(id, false);
+
+            await whatsapp.update({ status: "OPENING" });
+            io.of("/" + String(companyId))
               .emit(`company-${whatsapp.companyId}-whatsappSession`, {
                 action: "update",
                 session: whatsapp
               });
-            removeWbot(id, false);
-            // setTimeout(
-            //   () => StartWhatsAppSession(whatsapp, whatsapp.companyId),
-            //   2000
-            // );
+
+            const reconnectDelay = isStreamError ? 2000 : 5000;
+            setTimeout(async () => {
+              try {
+                const fresh = await Whatsapp.findByPk(id);
+                if (fresh && fresh.channel === "whatsapp") {
+                  logger.info(`[WBOT] Executando reconexão automática para ${name} (id=${id})...`);
+                  await StartWhatsAppSession(fresh, fresh.companyId);
+                }
+              } catch (reconErr) {
+                logger.error(`[WBOT] Falha na reconexão automática de ${name}: ${reconErr}`);
+                try {
+                  await whatsapp.update({ status: "DISCONNECTED", qrcode: "" });
+                  io.of("/" + String(companyId))
+                    .emit(`company-${whatsapp.companyId}-whatsappSession`, {
+                      action: "update",
+                      session: whatsapp
+                    });
+                } catch {}
+              }
+            }, reconnectDelay);
           }
         }
 
