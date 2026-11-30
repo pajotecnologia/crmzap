@@ -55,8 +55,8 @@ const sessions: Session[] = [];
 
 const retriesQrCodeMap = new Map<number, number>();
 
-/** Keep-alive a cada 2 minutos: envia presença periódica para manter NAT/WebSocket ativos sem derrubar a conexão */
-const SESSION_KEEPALIVE_MS = 2 * 60 * 1000;
+/** Keep-alive a cada 5 minutos: envia presença periódica para manter NAT/WebSocket ativos sem derrubar a conexão */
+const SESSION_KEEPALIVE_MS = 5 * 60 * 1000;
 const sessionRefreshTimers = new Map<number, NodeJS.Timeout>();
 const sessionRefreshInProgress = new Set<number>();
 const preventiveRefreshIds = new Set<number>();
@@ -89,21 +89,12 @@ export const pingWbotSession = async (whatsappId: number): Promise<void> => {
 
   const sock = sessions[sessionIndex];
   try {
-    if (sock.ws && (sock.ws as any).readyState === 1) {
+    if (typeof sock?.sendPresenceUpdate === "function") {
       await sock.sendPresenceUpdate("available");
       logger.debug(`[WBOT-KEEPALIVE] Ping de presença enviado para id=${whatsappId}`);
-    } else {
-      logger.warn(
-        `[WBOT-KEEPALIVE] WebSocket id=${whatsappId} não está aberto (estado: ${(sock.ws as any)?.readyState}). Reconectando...`
-      );
-      removeWbot(whatsappId, false);
-      const fresh = await Whatsapp.findByPk(whatsappId);
-      if (fresh && fresh.channel === "whatsapp") {
-        await StartWhatsAppSession(fresh, fresh.companyId);
-      }
     }
   } catch (err) {
-    logger.warn(`[WBOT-KEEPALIVE] Aviso ping id=${whatsappId}: ${err}`);
+    logger.debug(`[WBOT-KEEPALIVE] Aviso ping id=${whatsappId}: ${err}`);
   }
 };
 
