@@ -649,11 +649,13 @@ export const getInstagramOAuthConfig = async (
   const {
     getInstagramAppId,
     getInstagramAppSecret,
+    getInstagramUnifiedConfigId,
     getMetaAppId,
     getMetaAppSecret
   } = await import("../helpers/getMetaAppCredentials");
   const appId = getInstagramAppId();
   const facebookAppId = getMetaAppId();
+  const unifiedConfigId = getInstagramUnifiedConfigId();
   const hasSecret = Boolean(getInstagramAppSecret());
   const hasFacebookSecret = Boolean(getMetaAppSecret());
   const missingVars: string[] = [];
@@ -671,6 +673,8 @@ export const getInstagramOAuthConfig = async (
   return res.status(200).json({
     appId: appId || null,
     facebookAppId: facebookAppId || "1694035698920340",
+    unifiedConfigId: unifiedConfigId || null,
+    unifiedConfigured: Boolean(facebookAppId && hasFacebookSecret && unifiedConfigId),
     configured: Boolean(appId && hasSecret && !sameAsFacebookAppId),
     hasSecret,
     sameAsFacebookAppId,
@@ -843,6 +847,166 @@ export const storeInstagramLogin = async (
       error:
         apiMsg ||
         "Erro ao conectar Instagram Login. Confira o produto Instagram no app Meta e as permissões instagram_business_*."
+    });
+  }
+};
+
+/**
+ * Instagram API com Login Unificado (Facebook Login for Business + config_id).
+ * Gera System User Access Token (SUAT) sem exigir Página do Facebook prévia.
+ */
+export const storeInstagramUnifiedLogin = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { code, accessToken: directToken, userId, redirectUri, configId } = req.body as {
+      code?: string;
+      accessToken?: string;
+      userId?: string;
+      redirectUri?: string;
+      configId?: string;
+    };
+    const { companyId } = req.user;
+
+    if (!code && !directToken) {
+      return res.status(400).json({
+        error: "Código OAuth ou token do Login Unificado ausente."
+      });
+    }
+
+    const {
+      exchangeUnifiedLoginCode,
+      discoverUnifiedInstagramAccounts,
+      subscribeUnifiedInstagramWebhooks,
+      INSTAGRAM_UNIFIED_PROVIDER
+    } = await import("../services/FacebookServices/instagramUnifiedLoginAPI");
+
+    logger.info("[storeInstagramUnifiedLogin] Início", {
+      companyId,
+      hasCode: Boolean(code),
+      hasDirectToken: Boolean(directToken),
+      configId: configId || null
+    });
+
+    const appWebhooks = await ensureMetaAppWebhookSubscriptions().catch((err: any) => {
+      logger.warn("[storeInstagramUnifiedLogin] ensureMetaAppWebhookSubscriptions falhou", {
+        error: err?.message
+      });
+      return { ok: false, error: err?.message };
+    });
+
+    const suat = code
+      ? (await exchangeUnifiedLoginCode(code, redirectUri)).accessToken
+      : String(directToken).trim();
+
+    const { accounts, debugUserId } = await discoverUnifiedInstagramAccounts(suat);
+    if (!accounts.length) {
+      return res.status(400).json({
+        error:
+          "Login autorizado, mas nenhuma conta profissional do Instagram foi compartilhada no portfólio. Refaça o login marcando a conta Instagram Business/Creator desejada."
+      });
+    }
+
+    const io = getIO();
+    const createdConnections: any[] = [];
+    let anySubscribeOk = false;
+
+    for (const acc of accounts) {
+      const sub = await subscribeUnifiedInstagramWebhooks(
+        acc.id,
+        acc.pageToken || suat,
+        acc.pageId,
+        acc.pageToken
+      );
+      if (sub.ok) anySubscribeOk = true;
+
+      const igLabel =
+        [acc.username, acc.name, acc.id].find(
+          (v) => v != null && String(v).trim() !== "" && String(v) !== "undefined"
+        ) || "instagram";
+
+      const connectionPayload = {
+        companyId,
+        name: `Insta ${igLabel}`,
+        facebookUserId: String(debugUserId || userId || acc.pageId || acc.id),
+        facebookPageUserId: acc.id,
+        facebookUserToken: acc.pageToken || suat,
+        tokenMeta: suat,
+        provider: INSTAGRAM_UNIFIED_PROVIDER,
+        isDefault: false,
+        channel: "instagram",
+        status: "CONNECTED",
+        greetingMessage: "",
+        farewellMessage: "",
+        queueIds: [],
+        isMultidevice: false,
+        importInstagramAccountMessages: false
+      };
+
+      const exist = await Whatsapp.findOne({
+        where: {
+          facebookPageUserId: acc.id,
+          channel: "instagram",
+          companyId
+        }
+      });
+
+      let whatsapp;
+      if (exist) {
+        await exist.update(connectionPayload);
+        whatsapp = exist;
+      } else {
+        const created = await CreateWhatsAppService(connectionPayload as any);
+        whatsapp = created.whatsapp;
+      }
+
+      io.of("/" + String(companyId)).emit(`company-${companyId}-whatsapp`, {
+        action: "update",
+        whatsapp
+      });
+
+      createdConnections.push({
+        id: whatsapp?.id,
+        channel: "instagram",
+        name: connectionPayload.name,
+        facebookPageUserId: acc.id,
+        username: acc.username,
+        subscribe: sub
+      });
+    }
+
+    logger.info("[storeInstagramUnifiedLogin] Conexão OK", {
+      companyId,
+      count: createdConnections.length,
+      anySubscribeOk
+    });
+
+    return res.status(200).json({
+      ok: true,
+      count: createdConnections.length,
+      connectionId: createdConnections[0]?.id,
+      provider: INSTAGRAM_UNIFIED_PROVIDER,
+      subscribe: { ok: anySubscribeOk },
+      appWebhooks,
+      connections: createdConnections
+    });
+  } catch (error: any) {
+    logger.error("[storeInstagramUnifiedLogin] Erro", {
+      message: error?.message,
+      responseStatus: error?.response?.status,
+      responseData: error?.response?.data
+    });
+
+    const apiMsg =
+      error?.response?.data?.error?.message ||
+      error?.response?.data?.error_message ||
+      error?.message;
+
+    return res.status(400).json({
+      error:
+        apiMsg ||
+        "Erro ao conectar Instagram (Login Unificado). Verifique FACEBOOK_APP_ID e FACEBOOK_APP_SECRET no servidor."
     });
   }
 };
@@ -1247,6 +1411,68 @@ export const repairMetaMessenger = async (
       ok: false,
       error: err?.message
     };
+  }
+
+  // Instagram Login Unificado (Facebook Login for Business + SUAT em graph.facebook.com)
+  if (
+    whatsapp.channel === "instagram" &&
+    String(whatsapp.provider || "") === "instagram_unified"
+  ) {
+    const { subscribeUnifiedInstagramWebhooks } = await import(
+      "../services/FacebookServices/instagramUnifiedLoginAPI"
+    );
+    const { syncInstagramDirectMessages } = await import(
+      "../services/FacebookServices/SyncInstagramDMsService"
+    );
+
+    const igId = String(whatsapp.facebookPageUserId || "").trim();
+    const sub = igId
+      ? await subscribeUnifiedInstagramWebhooks(igId, token)
+      : { ok: false, error: "ID da conta Instagram ausente na conexão." };
+
+    results.igSubscribe = {
+      ok: sub.ok,
+      igId,
+      error: sub.error,
+      via: "instagram_unified"
+    };
+
+    if (!sub.ok) {
+      results.nextSteps.push(
+        sub.error ||
+          "Falha ao reinscrever webhooks do Instagram (Login Unificado) — reconecte a conta."
+      );
+      results.nextSteps.push(
+        "No app Instagram: Configurações → Mensagens → Controles → Ferramentas conectadas → Permitir acesso às mensagens."
+      );
+    }
+
+    try {
+      results.dmSync = await syncInstagramDirectMessages(whatsapp);
+      if (results.dmSync?.imported > 0) {
+        results.nextSteps.unshift(
+          `Importadas ${results.dmSync.imported} mensagem(ns) recentes das DMs.`
+        );
+      }
+    } catch (syncErr: any) {
+      results.dmSync = { ok: false, error: syncErr?.message };
+    }
+
+    logger.info("[repairMetaMessenger] Instagram Unified concluído", {
+      companyId,
+      connectionId: whatsapp.id,
+      igOk: sub.ok,
+      appOk: results.appWebhooks?.ok,
+      imported: results.dmSync?.imported
+    });
+
+    return res.status(200).json({
+      ...results,
+      hasIgObject: true,
+      hasPageObject: true,
+      needsInstagramLoginReconnect: false,
+      ok: !!results.appWebhooks?.ok && !!sub.ok
+    });
   }
 
   // Instagram Login: inscrição em graph.instagram.com (não usa Page subscribed_apps).

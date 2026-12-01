@@ -74,3 +74,27 @@ export function getInstagramAppSecret(): string {
   }
   return "";
 }
+
+/**
+ * Configuration ID do Facebook Login for Business para "API do Instagram (login unificado)".
+ * Não é um dado sensível; identifica o pacote de permissões e ativos (ex.: 1635018551160560).
+ */
+export function getInstagramUnifiedConfigId(): string {
+  const direct = (
+    process.env.INSTAGRAM_UNIFIED_CONFIG_ID ||
+    process.env.META_INSTAGRAM_CONFIG_ID ||
+    ""
+  ).trim();
+  if (direct) return direct;
+
+  for (const [key, value] of Object.entries(process.env)) {
+    const normalized = key.replace(/[\t\r\n ]+/g, "");
+    if (
+      normalized === "INSTAGRAM_UNIFIED_CONFIG_ID" ||
+      normalized === "META_INSTAGRAM_CONFIG_ID"
+    ) {
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return getMetaAppId() === "1694035698920340" ? "1635018551160560" : "";
+}

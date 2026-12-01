@@ -127,6 +127,16 @@ export const sendInstagramPrivateReply = async (
     );
   }
 
+  if (opts?.provider === "instagram_unified") {
+    const { sendInstagramUnifiedPrivateReply } = await import("./instagramUnifiedLoginAPI");
+    return sendInstagramUnifiedPrivateReply(
+      String(opts.igUserId || "me"),
+      id,
+      message,
+      token
+    );
+  }
+
   const { data } = await apiBase(token).post("me/messages", payload);
   return data;
 };
@@ -145,6 +155,17 @@ export const sendText = async (
       id,
       text,
       token
+    );
+  }
+
+  if (opts?.provider === "instagram_unified") {
+    const { sendInstagramUnifiedText } = await import("./instagramUnifiedLoginAPI");
+    return sendInstagramUnifiedText(
+      String(opts.igUserId || "me"),
+      id,
+      text,
+      token,
+      tag
     );
   }
 
@@ -218,6 +239,18 @@ export const sendAttachmentFromUrl = async (
       url,
       type,
       token
+    );
+  }
+
+  if (opts?.provider === "instagram_unified") {
+    const { sendInstagramUnifiedAttachment } = await import("./instagramUnifiedLoginAPI");
+    return sendInstagramUnifiedAttachment(
+      String(opts.igUserId || "me"),
+      id,
+      url,
+      type,
+      token,
+      tag
     );
   }
 

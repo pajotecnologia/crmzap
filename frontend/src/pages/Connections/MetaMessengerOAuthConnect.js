@@ -31,12 +31,94 @@ import {
 const DEFAULT_FACEBOOK_APP_ID =
   (process.env.REACT_APP_FACEBOOK_APP_ID || "").trim() || "1694035698920340";
 
+const DEFAULT_INSTAGRAM_UNIFIED_CONFIG_ID = (
+  process.env.REACT_APP_INSTAGRAM_UNIFIED_CONFIG_ID || ""
+).trim();
+
 /** Instagram App ID do produto Instagram Login (não é o Facebook App ID). */
 const ENV_INSTAGRAM_APP_ID = (
   process.env.REACT_APP_INSTAGRAM_APP_ID ||
   process.env.REACT_APP_INSTAGRAM_CLIENT_ID ||
   ""
 ).trim();
+
+let unifiedFbSdkPromise = null;
+function loadFacebookBusinessSdk(appId) {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("SDK indisponível no servidor."));
+  }
+  if (!appId) {
+    return Promise.reject(new Error("FACEBOOK_APP_ID ausente."));
+  }
+  if (window.FB && window.__metaIgUnifiedAppId === appId) {
+    return Promise.resolve(window.FB);
+  }
+  if (unifiedFbSdkPromise && window.__metaIgUnifiedAppId === appId) {
+    return unifiedFbSdkPromise;
+  }
+
+  window.__metaIgUnifiedAppId = appId;
+  unifiedFbSdkPromise = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error("Timeout ao carregar Facebook SDK."));
+    }, 20000);
+
+    const prevInit = window.fbAsyncInit;
+    window.fbAsyncInit = function fbAsyncInit() {
+      clearTimeout(timeout);
+      try {
+        if (typeof prevInit === "function" && prevInit !== window.fbAsyncInit) {
+          try {
+            prevInit();
+          } catch {
+            // ignore
+          }
+        }
+        window.FB.init({
+          appId,
+          cookie: true,
+          xfbml: false,
+          version: "v21.0",
+        });
+        resolve(window.FB);
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    if (window.FB && typeof window.FB.init === "function") {
+      clearTimeout(timeout);
+      try {
+        window.FB.init({
+          appId,
+          cookie: true,
+          xfbml: false,
+          version: "v21.0",
+        });
+        resolve(window.FB);
+      } catch (err) {
+        reject(err);
+      }
+      return;
+    }
+
+    const existing = document.getElementById("facebook-jssdk");
+    if (existing) existing.remove();
+
+    const script = document.createElement("script");
+    script.id = "facebook-jssdk";
+    script.src = "https://connect.facebook.net/pt_BR/sdk.js";
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => {
+      clearTimeout(timeout);
+      reject(new Error("Falha ao carregar Facebook SDK."));
+    };
+    document.body.appendChild(script);
+  });
+
+  return unifiedFbSdkPromise;
+}
 
 function noPageMessage() {
   return (
@@ -88,9 +170,13 @@ export default function MetaMessengerOAuthConnect({
   const [busy, setBusy] = useState(false);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [instagramAppId, setInstagramAppId] = useState(ENV_INSTAGRAM_APP_ID);
+  const [unifiedConfigId, setUnifiedConfigId] = useState(
+    DEFAULT_INSTAGRAM_UNIFIED_CONFIG_ID
+  );
   const [igConfig, setIgConfig] = useState({
     loaded: false,
     configured: Boolean(ENV_INSTAGRAM_APP_ID),
+    unifiedConfigured: Boolean(DEFAULT_INSTAGRAM_UNIFIED_CONFIG_ID),
     hasSecret: false,
     sameAsFacebookAppId: false,
     missingVars: [],
@@ -101,7 +187,7 @@ export default function MetaMessengerOAuthConnect({
   const isInstagram = channel === "instagram";
   const label =
     buttonLabel ||
-    (isInstagram ? "Conectar Instagram Login" : "Conectar com Facebook");
+    (isInstagram ? "Conectar Instagram" : "Conectar com Facebook");
 
   useEffect(() => {
     return () => {
@@ -111,31 +197,41 @@ export default function MetaMessengerOAuthConnect({
 
   const applyOAuthConfigData = (data) => {
     if (!data) return null;
-    if (data?.facebookAppId) {
-      setFbAppId(String(data.facebookAppId).trim());
+    const nextFbAppId = data?.facebookAppId
+      ? String(data.facebookAppId).trim()
+      : fbAppId;
+    if (nextFbAppId) {
+      setFbAppId(nextFbAppId);
     }
     const nextIgAppId = data?.appId ? String(data.appId).trim() : "";
     if (nextIgAppId) {
       setInstagramAppId(nextIgAppId);
     }
+    const nextUnifiedConfigId = data?.unifiedConfigId
+      ? String(data.unifiedConfigId).trim()
+      : "";
+    if (nextUnifiedConfigId) {
+      setUnifiedConfigId(nextUnifiedConfigId);
+    }
+    const sameAsFb = Boolean(
+      data?.sameAsFacebookAppId ||
+        (nextIgAppId && nextFbAppId && nextIgAppId === nextFbAppId)
+    );
     setIgConfig({
       loaded: true,
       configured: Boolean(data?.configured),
+      unifiedConfigured: Boolean(data?.unifiedConfigured || nextUnifiedConfigId),
       hasSecret: Boolean(data?.hasSecret),
-      sameAsFacebookAppId: Boolean(
-        data?.sameAsFacebookAppId ||
-          (nextIgAppId && data?.facebookAppId && nextIgAppId === String(data.facebookAppId).trim())
-      ),
+      sameAsFacebookAppId: sameAsFb,
       missingVars: Array.isArray(data?.missingVars) ? data.missingVars : [],
       webhookCallbackUrl: data?.webhookCallbackUrl || null,
       verifyTokenHint: data?.verifyTokenHint || "whaticket",
     });
     return {
       appId: nextIgAppId,
-      sameAsFacebookAppId: Boolean(
-        data?.sameAsFacebookAppId ||
-          (nextIgAppId && data?.facebookAppId && nextIgAppId === String(data.facebookAppId).trim())
-      ),
+      facebookAppId: nextFbAppId,
+      unifiedConfigId: nextUnifiedConfigId,
+      sameAsFacebookAppId: sameAsFb,
     };
   };
 
@@ -166,6 +262,127 @@ export default function MetaMessengerOAuthConnect({
       </Typography>
     );
   }
+
+  /**
+   * Instagram API com Login Unificado (Facebook Login for Business + config_id).
+   */
+  const startInstagramUnifiedLogin = async (appIdArg, configIdArg) => {
+    const activeAppId = String(appIdArg || fbAppId || "").trim();
+    const activeConfigId = String(configIdArg || unifiedConfigId || "").trim();
+    if (!activeAppId || !activeConfigId) {
+      setInfoModalOpen(true);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const FB = await loadFacebookBusinessSdk(activeAppId);
+      FB.login(
+        (response) => {
+          const code = response?.authResponse?.code;
+          const accessToken = response?.authResponse?.accessToken;
+          const userId = response?.authResponse?.userID;
+
+          if (!code && !accessToken) {
+            setBusy(false);
+            toast.error(loginCancelledMessage(), { autoClose: 7000 });
+            return;
+          }
+
+          api
+            .post("/instagram/unified-login", {
+              ...(code ? { code } : {}),
+              ...(accessToken ? { accessToken } : {}),
+              userId,
+              configId: activeConfigId,
+            })
+            .then(async ({ data }) => {
+              const count = Number(data?.count) || 0;
+              if (!count) {
+                toast.error(
+                  "Login autorizado, mas nenhuma conta Instagram profissional foi vinculada."
+                );
+                return;
+              }
+              toast.success(
+                data?.subscribe?.ok
+                  ? "Instagram conectado via Login Unificado! Envie uma DM de teste de outra conta."
+                  : "Instagram conectado via Login Unificado. Clique em Reparar DMs se necessário.",
+                { autoClose: 10000 }
+              );
+              if (typeof onSuccess === "function") {
+                try {
+                  await onSuccess(data);
+                } catch {
+                  // ignore
+                }
+              }
+              await repairMetaConnection("instagram", data?.connectionId);
+              if (typeof onSuccess === "function") {
+                try {
+                  await onSuccess(data);
+                } catch {
+                  // ignore
+                }
+              }
+            })
+            .catch((error) => {
+              const backendError = error?.response?.data?.error;
+              if (backendError) {
+                toast.error(backendError, { autoClose: 10000 });
+              } else {
+                toastError(error);
+              }
+            })
+            .finally(() => setBusy(false));
+        },
+        {
+          config_id: activeConfigId,
+          response_type: "code",
+          override_default_response_type: true,
+        }
+      );
+    } catch (sdkErr) {
+      setBusy(false);
+      toast.error(
+        sdkErr?.message || "Não foi possível abrir a janela do Login Meta."
+      );
+    }
+  };
+
+  const handleInstagramPrimaryClick = async () => {
+    let activeFbAppId = String(fbAppId || "").trim();
+    let activeUnifiedId = String(unifiedConfigId || "").trim();
+    let activeIgAppId = String(instagramAppId || "").trim();
+    let isSameAsFb = Boolean(igConfig.sameAsFacebookAppId);
+
+    if (!igConfig.loaded || !activeUnifiedId) {
+      try {
+        const { data } = await api.get("/instagram/oauth-config");
+        const fetched = applyOAuthConfigData(data);
+        if (fetched) {
+          activeFbAppId = fetched.facebookAppId || activeFbAppId;
+          activeUnifiedId = fetched.unifiedConfigId || activeUnifiedId;
+          activeIgAppId = fetched.appId || activeIgAppId;
+          isSameAsFb = fetched.sameAsFacebookAppId;
+        }
+      } catch {
+        // segue com o estado atual
+      }
+    }
+
+    if (activeUnifiedId && activeFbAppId) {
+      await startInstagramUnifiedLogin(activeFbAppId, activeUnifiedId);
+      return;
+    }
+
+    if (activeIgAppId && !isSameAsFb) {
+      await startInstagramLoginPopup(activeIgAppId);
+      return;
+    }
+
+    setInfoModalOpen(true);
+  };
 
   /**
    * Instagram Login em popup — abre /oauth/authorize direto (force_reauth).
@@ -414,11 +631,6 @@ export default function MetaMessengerOAuthConnect({
     ? META_INSTAGRAM_LOGIN_SCOPE
     : META_FACEBOOK_LOGIN_SCOPE;
 
-  const oauthRedirectUri =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/connections/instagram-oauth`
-      : "/connections/instagram-oauth";
-
   const renderFacebookLoginButton = (customLabel, variant = "contained", extraStyle = {}) => (
     <FacebookLogin
       appId={fbAppId}
@@ -472,7 +684,7 @@ export default function MetaMessengerOAuthConnect({
             fullWidth={fullWidth}
             className={className}
             disabled={disabled || busy}
-            onClick={() => startInstagramLoginPopup()}
+            onClick={handleInstagramPrimaryClick}
             startIcon={
               busy ? <CircularProgress size={16} color="inherit" /> : null
             }
@@ -492,7 +704,7 @@ export default function MetaMessengerOAuthConnect({
               }}
               onClick={() => setInfoModalOpen(true)}
             >
-              Como configurar o Instagram Login? Clique para ver instruções
+              Como funciona a conexão do Instagram? Clique para ver detalhes
             </Typography>
             {fbAppId
               ? renderFacebookLoginButton(
@@ -520,10 +732,29 @@ export default function MetaMessengerOAuthConnect({
       >
         <DialogTitle id="instagram-config-info-title" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <InfoIcon color="primary" />
-          Conexão Oficial do Instagram Login (Meta)
+          Conexão Oficial do Instagram (Meta)
         </DialogTitle>
         <DialogContent dividers>
-          {igConfig.loaded && (!instagramAppId || igConfig.sameAsFacebookAppId) ? (
+          {unifiedConfigId && fbAppId ? (
+            <Box
+              p={1.5}
+              mb={2}
+              style={{
+                backgroundColor: "#eff6ff",
+                borderRadius: 8,
+                border: "1px solid #bfdbfe",
+              }}
+            >
+              <Typography variant="subtitle2" style={{ color: "#1e40af", fontWeight: 700, marginBottom: 4 }}>
+                Login Unificado Meta Ativo (config_id: {unifiedConfigId})
+              </Typography>
+              <Typography variant="body2" style={{ color: "#1e3a8a", fontSize: "0.84rem" }}>
+                Seu app utiliza a <strong>API do Instagram com Login Unificado</strong> (App ID{" "}
+                <code>{fbAppId}</code>, Configuração <code>{unifiedConfigId}</code>). Clique em{" "}
+                <strong>Conectar Instagram</strong> para autorizar sua conta Business/Creator diretamente pelo fluxo oficial da Meta.
+              </Typography>
+            </Box>
+          ) : igConfig.loaded && (!instagramAppId || igConfig.sameAsFacebookAppId) ? (
             <Box
               p={1.5}
               mb={2}
@@ -541,17 +772,11 @@ export default function MetaMessengerOAuthConnect({
               <Typography variant="body2" style={{ color: "#7c2d12", fontSize: "0.84rem" }}>
                 {igConfig.sameAsFacebookAppId ? (
                   <>
-                    O servidor retornou <code>INSTAGRAM_APP_ID={instagramAppId}</code>, que é o mesmo ID do App Facebook (<code>FACEBOOK_APP_ID</code>). No Instagram OAuth isso gera <strong>Invalid platform app</strong>. Copie o <strong>Instagram App ID</strong> próprio da tela <em>Instagram → API setup with Instagram login</em> (e o respectivo <strong>Instagram App Secret</strong>) para o Coolify.
+                    O servidor retornou <code>INSTAGRAM_APP_ID={instagramAppId}</code>, que é o mesmo ID do App Facebook (<code>FACEBOOK_APP_ID</code>). Configure <code>INSTAGRAM_UNIFIED_CONFIG_ID</code> (Login Unificado) ou um <code>INSTAGRAM_APP_ID</code> específico.
                   </>
                 ) : (
                   <>
-                    O servidor ainda não recebeu{" "}
-                    <strong>
-                      {igConfig.missingVars?.length
-                        ? igConfig.missingVars.join(" e ")
-                        : "INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET"}
-                    </strong>
-                    . Sem o App ID do produto <em>Instagram Login</em>, o OAuth do Instagram não pode ser aberto.
+                    Configure no Coolify <code>INSTAGRAM_UNIFIED_CONFIG_ID</code> (Login Unificado) ou <code>INSTAGRAM_APP_ID</code> e <code>INSTAGRAM_APP_SECRET</code>.
                   </>
                 )}
               </Typography>
@@ -560,30 +785,27 @@ export default function MetaMessengerOAuthConnect({
 
           <Box mb={2}>
             <Typography variant="subtitle1" style={{ fontWeight: 600, color: "#1976d2", marginBottom: 6 }}>
-              Configuração no Meta Developers e Coolify
+              Requisitos para receber e responder DMs
             </Typography>
             <Typography variant="body2" color="textSecondary" paragraph>
-              O <strong>Instagram Login</strong> utiliza o App ID e App Secret próprios da seção{" "}
-              <em>Instagram → API setup with Instagram login</em> (diferentes do App ID principal do Facebook) e as permissões{" "}
-              <code>instagram_business_basic</code> e <code>instagram_business_manage_messages</code>.
+              Sua conta do Instagram deve ser <strong>Profissional (Comercial ou Criador de Conteúdo)</strong> com permissão de acesso às mensagens ativada.
             </Typography>
           </Box>
 
           <Divider style={{ margin: "12px 0" }} />
 
           <Typography variant="subtitle2" style={{ fontWeight: 700, marginBottom: 8 }}>
-            Passo a passo para ativar e testar:
+            Checklist rápido:
           </Typography>
 
           <Box component="ol" style={{ paddingLeft: 20, margin: "0 0 16px 0", fontSize: "0.875rem", lineHeight: 1.6, color: "#374151" }}>
             <li style={{ marginBottom: 8 }}>
-              <strong>1. Variáveis no Coolify (Backend):</strong><br />
-              Em <em>Meta Developers → Instagram → API setup with Instagram login</em>, copie o <strong>Instagram App ID</strong> e <strong>Instagram App Secret</strong> e adicione no Coolify como <code>INSTAGRAM_APP_ID</code> e <code>INSTAGRAM_APP_SECRET</code>.
+              <strong>1. Conta Profissional no Instagram:</strong><br />
+              No app do Instagram: <em>Configurações → Tipo de conta e ferramentas → Mudar para conta profissional</em>.
             </li>
             <li style={{ marginBottom: 8 }}>
-              <strong>2. URL de Redirecionamento OAuth no Meta:</strong><br />
-              No mesmo painel do Instagram Login, cadastre exatamente esta URL de callback:<br />
-              <code style={{ wordBreak: "break-all" }}>{oauthRedirectUri}</code>
+              <strong>2. Permitir Acesso às Mensagens no celular:</strong><br />
+              <em>Configurações → Mensagens e respostas a stories → Controles de mensagens → Ferramentas conectadas → Permitir acesso às mensagens</em> (<strong>Ativado</strong>).
             </li>
             <li style={{ marginBottom: 8 }}>
               <strong>3. Webhook no Meta Developers:</strong><br />
@@ -592,32 +814,17 @@ export default function MetaMessengerOAuthConnect({
                 {igConfig.webhookCallbackUrl || "<BACKEND_URL>/webhook"}
               </code>
               <br />
-              Verify Token: <code>{igConfig.verifyTokenHint || "whaticket"}</code> (marque o campo <code>messages</code>).
-            </li>
-            <li style={{ marginBottom: 8 }}>
-              <strong>4. Permitir Acesso às Mensagens no celular:</strong><br />
-              No app do Instagram (conta Business/Creator): <em>Configurações → Mensagens e respostas a stories → Ferramentas conectadas → Permitir acesso às mensagens</em> (<strong>Ativado</strong>).
+              Verify Token: <code>{igConfig.verifyTokenHint || "whaticket"}</code> (campos <code>messages</code> e <code>comments</code>).
             </li>
           </Box>
 
           <Box p={1.5} style={{ backgroundColor: "#f0fdf4", borderRadius: 8, border: "1px solid #bbf7d0", marginBottom: 12 }}>
             <Typography variant="caption" style={{ color: "#166534", display: "block" }}>
-              💡 <strong>Dica para teste imediato:</strong> Se o app Meta ainda estiver em desenvolvimento, adicione a conta Instagram que vai enviar a DM em <em>Funções do App → Testadores do Instagram</em> e aceite o convite no Instagram.
+              💡 <strong>Dica para teste imediato:</strong> Se o app Meta estiver em desenvolvimento, adicione tanto a conta conectada quanto a conta que enviará a DM em <em>Funções do App → Testadores do Instagram</em> e aceite o convite.
             </Typography>
           </Box>
         </DialogContent>
         <DialogActions>
-          {instagramAppId && igConfig.sameAsFacebookAppId ? (
-            <Button
-              onClick={() => {
-                setInfoModalOpen(false);
-                startInstagramLoginPopup(instagramAppId, true);
-              }}
-              color="secondary"
-            >
-              Testar abertura mesmo assim
-            </Button>
-          ) : null}
           <Button onClick={() => setInfoModalOpen(false)} color="primary" variant="contained">
             Entendido
           </Button>
