@@ -1,12 +1,31 @@
 import crypto from "crypto";
 import logger from "../utils/logger";
-import { getMetaAppSecret } from "./getMetaAppCredentials";
+import {
+  getInstagramAppSecret,
+  getMetaAppSecret
+} from "./getMetaAppCredentials";
 
 export interface WebhookSignatureResult {
   ok: boolean;
   skipped: boolean;
   reason?: string;
 }
+
+const matchesHmacSha256 = (
+  secret: string,
+  rawBody: string,
+  signatureHeader: string
+): boolean => {
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+  const expectedBuf = Buffer.from(expected);
+  const receivedBuf = Buffer.from(signatureHeader);
+  return (
+    expectedBuf.length === receivedBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, receivedBuf)
+  );
+};
 
 export const verifyMetaWebhookSignature = (req: {
   headers: Record<string, unknown>;
@@ -16,12 +35,14 @@ export const verifyMetaWebhookSignature = (req: {
     return { ok: true, skipped: true, reason: "META_WEBHOOK_SKIP_SIGNATURE" };
   }
 
-  const appSecret = getMetaAppSecret();
+  const secrets = Array.from(
+    new Set([getMetaAppSecret(), getInstagramAppSecret()].filter(Boolean))
+  );
   const signatureHeader = String(req.headers["x-hub-signature-256"] || "");
 
-  if (!appSecret) {
+  if (!secrets.length) {
     logger.warn(
-      "[WABA Webhook] FACEBOOK_APP_SECRET não definido — assinatura não validada (configure nas variáveis do servidor)"
+      "[WABA Webhook] FACEBOOK_APP_SECRET/INSTAGRAM_APP_SECRET não definidos — assinatura não validada"
     );
     return { ok: true, skipped: true, reason: "no_app_secret" };
   }
@@ -36,20 +57,14 @@ export const verifyMetaWebhookSignature = (req: {
     return { ok: true, skipped: true, reason: "no_raw_body" };
   }
 
-  const expected =
-    "sha256=" +
-    crypto.createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex");
-
   try {
-    const expectedBuf = Buffer.from(expected);
-    const receivedBuf = Buffer.from(signatureHeader);
-    if (
-      expectedBuf.length !== receivedBuf.length ||
-      !crypto.timingSafeEqual(expectedBuf, receivedBuf)
-    ) {
+    const matched = secrets.some((secret) =>
+      matchesHmacSha256(secret, rawBody, signatureHeader)
+    );
+    if (!matched) {
       const strict = process.env.META_WEBHOOK_STRICT_SIGNATURE === "true";
       logger.error(
-        `[WABA Webhook] Assinatura inválida (FACEBOOK_APP_SECRET incorreto?). strict=${strict}`
+        `[WABA Webhook] Assinatura inválida (FACEBOOK_APP_SECRET/INSTAGRAM_APP_SECRET incorreto?). strict=${strict}`
       );
       if (!strict) {
         return {

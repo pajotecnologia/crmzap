@@ -656,12 +656,25 @@ export const getInstagramOAuthConfig = async (
   const facebookAppId = getMetaAppId();
   const hasSecret = Boolean(getInstagramAppSecret());
   const hasFacebookSecret = Boolean(getMetaAppSecret());
+  const missingVars: string[] = [];
+  if (!appId) missingVars.push("INSTAGRAM_APP_ID");
+  if (!hasSecret) missingVars.push("INSTAGRAM_APP_SECRET");
+
+  const backendUrl = resolveBackendBaseUrl();
+  const webhookCallbackUrl = /^https:\/\//i.test(backendUrl)
+    ? `${backendUrl.replace(/\/$/, "")}/webhook`
+    : null;
+
   return res.status(200).json({
     appId: appId || null,
     facebookAppId: facebookAppId || "1694035698920340",
     configured: Boolean(appId && hasSecret),
+    hasSecret,
+    missingVars,
     facebookConfigured: Boolean(facebookAppId && hasFacebookSecret),
-    redirectPath: "/connections/instagram-oauth"
+    redirectPath: "/connections/instagram-oauth",
+    webhookCallbackUrl,
+    verifyTokenHint: (process.env.VERIFY_TOKEN || "whaticket").trim()
   });
 };
 
@@ -675,8 +688,9 @@ export const storeInstagramLogin = async (
       redirectUri?: string;
     };
     const { companyId } = req.user;
+    const cleanCode = String(code || "").replace(/#_$/, "").trim();
 
-    if (!code || !redirectUri) {
+    if (!cleanCode || !redirectUri) {
       return res.status(400).json({
         error: "Código OAuth do Instagram ou redirectUri ausente."
       });
@@ -693,7 +707,7 @@ export const storeInstagramLogin = async (
     logger.info("[storeInstagramLogin] Início", {
       companyId,
       redirectUri,
-      codeLen: String(code).length
+      codeLen: cleanCode.length
     });
 
     try {
@@ -704,7 +718,7 @@ export const storeInstagramLogin = async (
       });
     }
 
-    const short = await exchangeInstagramAuthorizationCode(code, redirectUri);
+    const short = await exchangeInstagramAuthorizationCode(cleanCode, redirectUri);
     const longLived = await exchangeInstagramLongLivedToken(short.accessToken);
     const profile = await getInstagramLoginProfile(longLived.accessToken);
     const subscribe = await subscribeInstagramLoginWebhooks(longLived.accessToken);
@@ -717,7 +731,7 @@ export const storeInstagramLogin = async (
     const connectionPayload = {
       companyId,
       name: `Insta ${igLabel}`,
-      facebookUserId: String(short.userId || profile.id),
+      facebookUserId: String(profile.appScopedId || short.userId || profile.id),
       facebookPageUserId: profile.id,
       facebookUserToken: longLived.accessToken,
       tokenMeta: longLived.accessToken,
@@ -766,6 +780,7 @@ export const storeInstagramLogin = async (
     return res.status(200).json({
       ok: true,
       count: 1,
+      connectionId: whatsapp?.id,
       provider: INSTAGRAM_LOGIN_PROVIDER,
       subscribe,
       connections: [

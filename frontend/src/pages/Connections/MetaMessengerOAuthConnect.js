@@ -52,19 +52,23 @@ function loginCancelledMessage() {
   );
 }
 
-async function repairMetaConnection(channel) {
+async function repairMetaConnection(channel, preferredId) {
   try {
-    const list = await api.get("/whatsapp/");
-    const items = Array.isArray(list?.data)
-      ? list.data
-      : list?.data?.whatsapps || list?.data?.records || [];
-    const conn = items.find(
-      (w) =>
-        w?.channel === channel &&
-        String(w?.status || "").toUpperCase() === "CONNECTED"
-    );
-    if (conn?.id) {
-      await api.post(`/whatsapp/${conn.id}/repair-meta-messenger`);
+    let targetId = preferredId ? Number(preferredId) : null;
+    if (!targetId) {
+      const list = await api.get("/whatsapp/");
+      const items = Array.isArray(list?.data)
+        ? list.data
+        : list?.data?.whatsapps || list?.data?.records || [];
+      const conn = items.find(
+        (w) =>
+          w?.channel === channel &&
+          String(w?.status || "").toUpperCase() === "CONNECTED"
+      );
+      targetId = conn?.id || null;
+    }
+    if (targetId) {
+      await api.post(`/whatsapp/${targetId}/repair-meta-messenger`);
     }
   } catch (repairErr) {
     console.warn("[Connections] repair-meta-messenger falhou", repairErr);
@@ -84,11 +88,19 @@ export default function MetaMessengerOAuthConnect({
   const [busy, setBusy] = useState(false);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [instagramAppId, setInstagramAppId] = useState(ENV_INSTAGRAM_APP_ID);
+  const [igConfig, setIgConfig] = useState({
+    loaded: false,
+    configured: Boolean(ENV_INSTAGRAM_APP_ID),
+    hasSecret: false,
+    missingVars: [],
+    webhookCallbackUrl: null,
+    verifyTokenHint: "whaticket",
+  });
   const unsubRef = useRef(null);
   const isInstagram = channel === "instagram";
   const label =
     buttonLabel ||
-    (isInstagram ? "Conectar Instagram" : "Conectar com Facebook");
+    (isInstagram ? "Conectar Instagram Login" : "Conectar com Facebook");
 
   useEffect(() => {
     return () => {
@@ -96,21 +108,39 @@ export default function MetaMessengerOAuthConnect({
     };
   }, []);
 
+  const applyOAuthConfigData = (data) => {
+    if (!data) return null;
+    if (data?.facebookAppId) {
+      setFbAppId(String(data.facebookAppId).trim());
+    }
+    const nextIgAppId = data?.appId ? String(data.appId).trim() : "";
+    if (nextIgAppId) {
+      setInstagramAppId(nextIgAppId);
+    }
+    setIgConfig({
+      loaded: true,
+      configured: Boolean(data?.configured),
+      hasSecret: Boolean(data?.hasSecret),
+      missingVars: Array.isArray(data?.missingVars) ? data.missingVars : [],
+      webhookCallbackUrl: data?.webhookCallbackUrl || null,
+      verifyTokenHint: data?.verifyTokenHint || "whaticket",
+    });
+    return nextIgAppId;
+  };
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const { data } = await api.get("/instagram/oauth-config");
         if (!cancelled) {
-          if (data?.facebookAppId) {
-            setFbAppId(String(data.facebookAppId).trim());
-          }
-          if (data?.appId) {
-            setInstagramAppId(String(data.appId).trim());
-          }
+          applyOAuthConfigData(data);
         }
       } catch (err) {
         console.warn("[Connections] /instagram/oauth-config", err);
+        if (!cancelled) {
+          setIgConfig((prev) => ({ ...prev, loaded: true }));
+        }
       }
     })();
     return () => {
@@ -118,7 +148,7 @@ export default function MetaMessengerOAuthConnect({
     };
   }, [isInstagram]);
 
-  if (!fbAppId) {
+  if (!isInstagram && !fbAppId) {
     return (
       <Typography variant="body2" color="textSecondary">
         Configure REACT_APP_FACEBOOK_APP_ID no .env do frontend.
@@ -130,8 +160,17 @@ export default function MetaMessengerOAuthConnect({
    * Instagram Login em popup — abre /oauth/authorize direto (force_reauth).
    * Popup troca o code e cria a conexão; o pai só atualiza a lista.
    */
-  const startInstagramLoginPopup = (clientIdOverride) => {
-    const clientId = String(clientIdOverride || instagramAppId || "").trim();
+  const startInstagramLoginPopup = async (clientIdOverride) => {
+    let clientId = String(clientIdOverride || instagramAppId || "").trim();
+    if (!clientId) {
+      try {
+        const { data } = await api.get("/instagram/oauth-config");
+        const fetched = applyOAuthConfigData(data);
+        clientId = String(fetched || "").trim();
+      } catch {
+        // segue para abrir modal de instruções/diagnóstico
+      }
+    }
     if (!clientId) {
       setInfoModalOpen(true);
       return;
@@ -190,7 +229,7 @@ export default function MetaMessengerOAuthConnect({
           // ignore navigation errors
         }
       }
-      await repairMetaConnection("instagram");
+      await repairMetaConnection("instagram", data?.connectionId);
       setBusy(false);
       try {
         localStorage.removeItem("vbsolution_ig_oauth_popup_active");
@@ -362,21 +401,56 @@ export default function MetaMessengerOAuthConnect({
     ? META_INSTAGRAM_LOGIN_SCOPE
     : META_FACEBOOK_LOGIN_SCOPE;
 
+  const oauthRedirectUri =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/connections/instagram-oauth`
+      : "/connections/instagram-oauth";
+
+  const renderFacebookLoginButton = (customLabel, variant = "contained", extraStyle = {}) => (
+    <FacebookLogin
+      appId={fbAppId}
+      autoLoad={false}
+      fields="name,email,picture"
+      version="20.0"
+      authType="rerequest"
+      disableMobileRedirect
+      redirectUri={
+        typeof window !== "undefined" ? window.location.origin : undefined
+      }
+      scope={loginScope}
+      callback={handleFacebookStyleCallback}
+      render={(renderProps) => (
+        <Button
+          color="primary"
+          variant={variant}
+          disableElevation
+          size={variant === "text" ? "small" : size}
+          fullWidth={variant === "text" ? false : fullWidth}
+          className={variant === "text" ? undefined : className}
+          style={extraStyle}
+          disabled={disabled || busy || renderProps.isProcessing}
+          onClick={(e) => {
+            setBusy(true);
+            renderProps.onClick(e);
+          }}
+          startIcon={
+            busy && variant !== "text" ? (
+              <CircularProgress size={16} color="inherit" />
+            ) : null
+          }
+        >
+          {busy && variant !== "text"
+            ? "Aguardando autorização…"
+            : customLabel || label}
+        </Button>
+      )}
+    />
+  );
+
   return (
     <>
-      <FacebookLogin
-        appId={fbAppId}
-        autoLoad={false}
-        fields="name,email,picture"
-        version="20.0"
-        authType="rerequest"
-        disableMobileRedirect
-        redirectUri={
-          typeof window !== "undefined" ? window.location.origin : undefined
-        }
-        scope={loginScope}
-        callback={handleFacebookStyleCallback}
-        render={(renderProps) => (
+      {isInstagram ? (
+        <Box display="flex" flexDirection="column" alignItems="center">
           <Button
             color="primary"
             variant="contained"
@@ -384,31 +458,44 @@ export default function MetaMessengerOAuthConnect({
             size={size}
             fullWidth={fullWidth}
             className={className}
-            disabled={disabled || busy || renderProps.isProcessing}
-            onClick={(e) => {
-              setBusy(true);
-              renderProps.onClick(e);
-            }}
+            disabled={disabled || busy}
+            onClick={() => startInstagramLoginPopup()}
             startIcon={
               busy ? <CircularProgress size={16} color="inherit" /> : null
             }
           >
             {busy ? "Aguardando autorização…" : label}
           </Button>
-        )}
-      />
 
-      {isInstagram && (
-        <Box mt={1} textAlign="center">
-          <Typography
-            variant="caption"
-            color="textSecondary"
-            style={{ cursor: "pointer", textDecoration: "underline", fontSize: "0.75rem", display: "inline-block" }}
-            onClick={() => setInfoModalOpen(true)}
-          >
-            Como conectar o Instagram? Clique para ver instruções
-          </Typography>
+          <Box mt={1} display="flex" flexDirection="column" alignItems="center" style={{ gap: 4 }}>
+            <Typography
+              variant="caption"
+              color="textSecondary"
+              style={{
+                cursor: "pointer",
+                textDecoration: "underline",
+                fontSize: "0.75rem",
+                display: "inline-block",
+              }}
+              onClick={() => setInfoModalOpen(true)}
+            >
+              Como configurar o Instagram Login? Clique para ver instruções
+            </Typography>
+            {fbAppId
+              ? renderFacebookLoginButton(
+                  "Conectar via Página do Facebook (alternativo)",
+                  "text",
+                  {
+                    textTransform: "none",
+                    fontSize: "0.75rem",
+                    opacity: 0.8,
+                  }
+                )
+              : null}
+          </Box>
         </Box>
+      ) : (
+        renderFacebookLoginButton()
       )}
 
       <Dialog
@@ -420,46 +507,79 @@ export default function MetaMessengerOAuthConnect({
       >
         <DialogTitle id="instagram-config-info-title" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <InfoIcon color="primary" />
-          Conexão Oficial do Instagram (Meta)
+          Conexão Oficial do Instagram Login (Meta)
         </DialogTitle>
         <DialogContent dividers>
+          {igConfig.loaded && !instagramAppId ? (
+            <Box
+              p={1.5}
+              mb={2}
+              style={{
+                backgroundColor: "#fff7ed",
+                borderRadius: 8,
+                border: "1px solid #fdba74",
+              }}
+            >
+              <Typography variant="subtitle2" style={{ color: "#9a3412", fontWeight: 700, marginBottom: 4 }}>
+                Configuração pendente no servidor (Coolify)
+              </Typography>
+              <Typography variant="body2" style={{ color: "#7c2d12", fontSize: "0.84rem" }}>
+                O servidor ainda não recebeu{" "}
+                <strong>
+                  {igConfig.missingVars?.length
+                    ? igConfig.missingVars.join(" e ")
+                    : "INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET"}
+                </strong>
+                . Sem o App ID do produto <em>Instagram Login</em>, o OAuth do Instagram não pode ser aberto.
+              </Typography>
+            </Box>
+          ) : null}
+
           <Box mb={2}>
             <Typography variant="subtitle1" style={{ fontWeight: 600, color: "#1976d2", marginBottom: 6 }}>
-              Como conectar sua conta do Instagram
+              Configuração no Meta Developers e Coolify
             </Typography>
             <Typography variant="body2" color="textSecondary" paragraph>
-              Para receber e responder mensagens do Instagram pelo CRM, a Meta exige que sua conta do Instagram seja <strong>Profissional (Comercial ou Criador de Conteúdo)</strong> e esteja vinculada a uma <strong>Página do Facebook</strong>.
+              O <strong>Instagram Login</strong> utiliza o App ID e App Secret próprios da seção{" "}
+              <em>Instagram → API setup with Instagram login</em> (diferentes do App ID principal do Facebook) e as permissões{" "}
+              <code>instagram_business_basic</code> e <code>instagram_business_manage_messages</code>.
             </Typography>
           </Box>
 
           <Divider style={{ margin: "12px 0" }} />
 
           <Typography variant="subtitle2" style={{ fontWeight: 700, marginBottom: 8 }}>
-            Passo a passo rápido (1 minuto):
+            Passo a passo para ativar e testar:
           </Typography>
 
           <Box component="ol" style={{ paddingLeft: 20, margin: "0 0 16px 0", fontSize: "0.875rem", lineHeight: 1.6, color: "#374151" }}>
             <li style={{ marginBottom: 8 }}>
-              <strong>1. Conta Profissional:</strong><br />
-              No app do Instagram: <em>Configurações → Tipo de conta e ferramentas → Mudar para conta profissional</em>.
+              <strong>1. Variáveis no Coolify (Backend):</strong><br />
+              Em <em>Meta Developers → Instagram → API setup with Instagram login</em>, copie o <strong>Instagram App ID</strong> e <strong>Instagram App Secret</strong> e adicione no Coolify como <code>INSTAGRAM_APP_ID</code> e <code>INSTAGRAM_APP_SECRET</code>.
             </li>
             <li style={{ marginBottom: 8 }}>
-              <strong>2. Vincular à Página do Facebook:</strong><br />
-              No Facebook pelo navegador, acesse sua <em>Página → Configurações → Contas vinculadas → Instagram → Conectar conta</em>.
+              <strong>2. URL de Redirecionamento OAuth no Meta:</strong><br />
+              No mesmo painel do Instagram Login, cadastre exatamente esta URL de callback:<br />
+              <code style={{ wordBreak: "break-all" }}>{oauthRedirectUri}</code>
             </li>
             <li style={{ marginBottom: 8 }}>
-              <strong>3. Permitir Acesso às Mensagens:</strong><br />
-              No app do Instagram no celular: <em>Configurações → Mensagens e respostas a stories → Ferramentas conectadas → Permitir acesso às mensagens</em> (deve estar <strong>Ativado</strong>).
+              <strong>3. Webhook no Meta Developers:</strong><br />
+              Callback URL:{" "}
+              <code style={{ wordBreak: "break-all" }}>
+                {igConfig.webhookCallbackUrl || "<BACKEND_URL>/webhook"}
+              </code>
+              <br />
+              Verify Token: <code>{igConfig.verifyTokenHint || "whaticket"}</code> (marque o campo <code>messages</code>).
             </li>
             <li style={{ marginBottom: 8 }}>
-              <strong>4. Conectar no CRM:</strong><br />
-              Clique no botão azul <strong>«Conectar Instagram»</strong> acima e faça login com seu Facebook. Selecione sua Página e a conta do Instagram correspondente!
+              <strong>4. Permitir Acesso às Mensagens no celular:</strong><br />
+              No app do Instagram (conta Business/Creator): <em>Configurações → Mensagens e respostas a stories → Ferramentas conectadas → Permitir acesso às mensagens</em> (<strong>Ativado</strong>).
             </li>
           </Box>
 
           <Box p={1.5} style={{ backgroundColor: "#f0fdf4", borderRadius: 8, border: "1px solid #bbf7d0", marginBottom: 12 }}>
             <Typography variant="caption" style={{ color: "#166534", display: "block" }}>
-              💡 <strong>Importante:</strong> Se sua conta já está vinculada à sua Página do Facebook, basta clicar no botão <strong>«Conectar Instagram»</strong> e autorizar. A conexão é criada automaticamente!
+              💡 <strong>Dica para teste imediato:</strong> Se o app Meta ainda estiver em desenvolvimento, adicione a conta Instagram que vai enviar a DM em <em>Funções do App → Testadores do Instagram</em> e aceite o convite no Instagram.
             </Typography>
           </Box>
         </DialogContent>

@@ -53,12 +53,13 @@ export async function exchangeInstagramAuthorizationCode(
     );
   }
 
+  const cleanCode = String(code || "").replace(/#_$/, "").trim();
   const body = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
     grant_type: "authorization_code",
     redirect_uri: redirectUri,
-    code
+    code: cleanCode
   });
 
   const { data } = await axios.post(
@@ -101,6 +102,7 @@ export async function exchangeInstagramLongLivedToken(
 
 export async function getInstagramLoginProfile(accessToken: string): Promise<{
   id: string;
+  appScopedId?: string;
   username?: string;
   name?: string;
   accountType?: string;
@@ -120,6 +122,7 @@ export async function getInstagramLoginProfile(accessToken: string): Promise<{
 
   return {
     id,
+    appScopedId: data?.id ? String(data.id) : undefined,
     username: data?.username,
     name: data?.name,
     accountType: data?.account_type
