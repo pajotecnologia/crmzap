@@ -664,12 +664,16 @@ export const getInstagramOAuthConfig = async (
   const webhookCallbackUrl = /^https:\/\//i.test(backendUrl)
     ? `${backendUrl.replace(/\/$/, "")}/webhook`
     : null;
+  const sameAsFacebookAppId = Boolean(
+    appId && facebookAppId && String(appId) === String(facebookAppId)
+  );
 
   return res.status(200).json({
     appId: appId || null,
     facebookAppId: facebookAppId || "1694035698920340",
-    configured: Boolean(appId && hasSecret),
+    configured: Boolean(appId && hasSecret && !sameAsFacebookAppId),
     hasSecret,
+    sameAsFacebookAppId,
     missingVars,
     facebookConfigured: Boolean(facebookAppId && hasFacebookSecret),
     redirectPath: "/connections/instagram-oauth",

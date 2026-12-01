@@ -92,6 +92,7 @@ export default function MetaMessengerOAuthConnect({
     loaded: false,
     configured: Boolean(ENV_INSTAGRAM_APP_ID),
     hasSecret: false,
+    sameAsFacebookAppId: false,
     missingVars: [],
     webhookCallbackUrl: null,
     verifyTokenHint: "whaticket",
@@ -121,11 +122,21 @@ export default function MetaMessengerOAuthConnect({
       loaded: true,
       configured: Boolean(data?.configured),
       hasSecret: Boolean(data?.hasSecret),
+      sameAsFacebookAppId: Boolean(
+        data?.sameAsFacebookAppId ||
+          (nextIgAppId && data?.facebookAppId && nextIgAppId === String(data.facebookAppId).trim())
+      ),
       missingVars: Array.isArray(data?.missingVars) ? data.missingVars : [],
       webhookCallbackUrl: data?.webhookCallbackUrl || null,
       verifyTokenHint: data?.verifyTokenHint || "whaticket",
     });
-    return nextIgAppId;
+    return {
+      appId: nextIgAppId,
+      sameAsFacebookAppId: Boolean(
+        data?.sameAsFacebookAppId ||
+          (nextIgAppId && data?.facebookAppId && nextIgAppId === String(data.facebookAppId).trim())
+      ),
+    };
   };
 
   useEffect(() => {
@@ -160,18 +171,20 @@ export default function MetaMessengerOAuthConnect({
    * Instagram Login em popup — abre /oauth/authorize direto (force_reauth).
    * Popup troca o code e cria a conexão; o pai só atualiza a lista.
    */
-  const startInstagramLoginPopup = async (clientIdOverride) => {
+  const startInstagramLoginPopup = async (clientIdOverride, forceOpen = false) => {
     let clientId = String(clientIdOverride || instagramAppId || "").trim();
+    let isSameAsFb = Boolean(igConfig.sameAsFacebookAppId);
     if (!clientId) {
       try {
         const { data } = await api.get("/instagram/oauth-config");
         const fetched = applyOAuthConfigData(data);
-        clientId = String(fetched || "").trim();
+        clientId = String(fetched?.appId || "").trim();
+        isSameAsFb = Boolean(fetched?.sameAsFacebookAppId);
       } catch {
         // segue para abrir modal de instruções/diagnóstico
       }
     }
-    if (!clientId) {
+    if (!clientId || (isSameAsFb && !forceOpen)) {
       setInfoModalOpen(true);
       return;
     }
@@ -510,7 +523,7 @@ export default function MetaMessengerOAuthConnect({
           Conexão Oficial do Instagram Login (Meta)
         </DialogTitle>
         <DialogContent dividers>
-          {igConfig.loaded && !instagramAppId ? (
+          {igConfig.loaded && (!instagramAppId || igConfig.sameAsFacebookAppId) ? (
             <Box
               p={1.5}
               mb={2}
@@ -521,16 +534,26 @@ export default function MetaMessengerOAuthConnect({
               }}
             >
               <Typography variant="subtitle2" style={{ color: "#9a3412", fontWeight: 700, marginBottom: 4 }}>
-                Configuração pendente no servidor (Coolify)
+                {igConfig.sameAsFacebookAppId
+                  ? "INSTAGRAM_APP_ID igual ao FACEBOOK_APP_ID no Coolify"
+                  : "Configuração pendente no servidor (Coolify)"}
               </Typography>
               <Typography variant="body2" style={{ color: "#7c2d12", fontSize: "0.84rem" }}>
-                O servidor ainda não recebeu{" "}
-                <strong>
-                  {igConfig.missingVars?.length
-                    ? igConfig.missingVars.join(" e ")
-                    : "INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET"}
-                </strong>
-                . Sem o App ID do produto <em>Instagram Login</em>, o OAuth do Instagram não pode ser aberto.
+                {igConfig.sameAsFacebookAppId ? (
+                  <>
+                    O servidor retornou <code>INSTAGRAM_APP_ID={instagramAppId}</code>, que é o mesmo ID do App Facebook (<code>FACEBOOK_APP_ID</code>). No Instagram OAuth isso gera <strong>Invalid platform app</strong>. Copie o <strong>Instagram App ID</strong> próprio da tela <em>Instagram → API setup with Instagram login</em> (e o respectivo <strong>Instagram App Secret</strong>) para o Coolify.
+                  </>
+                ) : (
+                  <>
+                    O servidor ainda não recebeu{" "}
+                    <strong>
+                      {igConfig.missingVars?.length
+                        ? igConfig.missingVars.join(" e ")
+                        : "INSTAGRAM_APP_ID e INSTAGRAM_APP_SECRET"}
+                    </strong>
+                    . Sem o App ID do produto <em>Instagram Login</em>, o OAuth do Instagram não pode ser aberto.
+                  </>
+                )}
               </Typography>
             </Box>
           ) : null}
@@ -584,6 +607,17 @@ export default function MetaMessengerOAuthConnect({
           </Box>
         </DialogContent>
         <DialogActions>
+          {instagramAppId && igConfig.sameAsFacebookAppId ? (
+            <Button
+              onClick={() => {
+                setInfoModalOpen(false);
+                startInstagramLoginPopup(instagramAppId, true);
+              }}
+              color="secondary"
+            >
+              Testar abertura mesmo assim
+            </Button>
+          ) : null}
           <Button onClick={() => setInfoModalOpen(false)} color="primary" variant="contained">
             Entendido
           </Button>
