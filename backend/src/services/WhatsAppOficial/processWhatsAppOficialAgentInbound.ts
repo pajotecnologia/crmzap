@@ -79,6 +79,10 @@ import {
   resolveEffectiveAgentFeaturesForCompany,
   type EffectiveAgentFeatures
 } from "../../helpers/agentFeatureFlags";
+import {
+  buildSoftDeclineDeferralReply,
+  userExpressesSoftDeclineOrDeferral
+} from "../../helpers/assistantUserDeclineIntent";
 import type { GeminiParsedImage } from "../../providers/gemini/utils/parseGeminiResponse";
 
 function buildAgentSystemPrompt(prompt: any, ticket?: Ticket): string {

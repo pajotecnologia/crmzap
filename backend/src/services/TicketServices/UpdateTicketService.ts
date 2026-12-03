@@ -699,15 +699,6 @@ const UpdateTicketService = async ({
 
           await ticket.reload();
 
-    if (prevQueueId !== ticket.queueId) {
-      await onTicketQueueChanged({
-        ticketId: ticket.id,
-        companyId: ticket.companyId,
-        oldQueueId: prevQueueId,
-        newQueueId: ticket.queueId
-      });
-    }
-
           io.of(`/${companyId}`)
             // .to(oldStatus)
             // .to(ticketId.toString())
