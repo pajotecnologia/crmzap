@@ -45,13 +45,14 @@ export function buildHumanTransferTicketDataWebhook(
   const agentState =
     prev.agentState && typeof prev.agentState === "object" ? { ...prev.agentState } : {};
   delete agentState.pendingIntents;
+  const humanTransferHandoff: HumanTransferHandoffMeta = {
+    transferredAt: new Date().toISOString(),
+    queueId: qid,
+    userId: uid
+  };
   return {
     ...(Object.keys(agentState).length ? { agentState } : {}),
-    humanTransferHandoff: {
-      transferredAt: new Date().toISOString(),
-      queueId: qid,
-      userId: uid
-    } satisfies HumanTransferHandoffMeta
+    humanTransferHandoff
   };
 }
 

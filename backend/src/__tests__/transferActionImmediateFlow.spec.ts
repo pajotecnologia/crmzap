@@ -88,10 +88,7 @@ jest.mock("../services/TicketServices/CreateLogTicketService", () => ({
   default: jest.fn(async () => ({}))
 }));
 
-const mockUpdateTicket = jest.fn(async ({ ticketData }: any) => {
-  Object.assign(mockTicketState, ticketData);
-  return { ticket: mockTicketState };
-});
+const mockUpdateTicket = jest.fn();
 jest.mock("../services/TicketServices/UpdateTicketService", () => ({
   __esModule: true,
   default: (...args: any[]) => mockUpdateTicket(...args)
@@ -124,6 +121,10 @@ const FAKE_CONTACT = { id: 88, name: "Cliente Teste", number: "5511999999999" } 
 describe("Simulação E2E de Transferência Imediata (Ação + Palavra-chave + Aguardando contato)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUpdateTicket.mockImplementation(async ({ ticketData }: any) => {
+      Object.assign(mockTicketState, ticketData);
+      return { ticket: mockTicketState };
+    });
     mockTicketState.queueId = 10;
     mockTicketState.userId = null;
     mockTicketState.status = "open";
