@@ -1,8 +1,52 @@
+import { DataTypes } from "sequelize";
 import sequelize from "../database";
+import logger from "./logger";
 import { alignCompanyModelToDatabase } from "../helpers/alignCompanyModelToDatabase";
 import { alignPromptModelToDatabase } from "../helpers/alignPromptModelToDatabase";
 import { autoMigrateAttendanceFlow } from "../helpers/autoMigrateAttendanceFlow";
 import { autoMigratePromptSmartActions } from "../helpers/autoMigratePromptSmartActions";
+
+type EnsureColDef = {
+  name: string;
+  pgSql: string;
+  type: any;
+  allowNull: boolean;
+  defaultValue?: unknown;
+};
+
+async function ensureTableColumns(table: string, cols: EnsureColDef[]): Promise<void> {
+  const qi = sequelize.getQueryInterface();
+  const tableInfo = await qi.describeTable(table).catch(() => null);
+  if (!tableInfo) return;
+
+  const isPostgres =
+    typeof (sequelize as any).getDialect === "function" &&
+    (sequelize as any).getDialect() === "postgres";
+
+  for (const col of cols) {
+    if ((tableInfo as any)[col.name]) continue;
+    try {
+      if (isPostgres) {
+        const quotedTable = `"${table.replace(/"/g, '""')}"`;
+        const quotedCol = `"${col.name.replace(/"/g, '""')}"`;
+        await sequelize.query(
+          `ALTER TABLE ${quotedTable} ADD COLUMN IF NOT EXISTS ${quotedCol} ${col.pgSql}`
+        );
+      } else {
+        await qi.addColumn(table, col.name, {
+          type: col.type,
+          allowNull: col.allowNull,
+          ...(col.defaultValue !== undefined ? { defaultValue: col.defaultValue } : {})
+        });
+      }
+      logger.info(`[ensureDatabase] coluna garantida em ${table}: ${col.name}`);
+    } catch (err: any) {
+      logger.warn(
+        `[ensureDatabase] falha ao garantir ${table}.${col.name}: ${err?.message || err}`
+      );
+    }
+  }
+}
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -66,28 +110,43 @@ export async function ensureDatabase(): Promise<void> {
   }
   try {
     await withTimeout(
-      (async () => {
-        const qi = sequelize.getQueryInterface();
-        const table = await qi.describeTable("CompaniesSettings").catch(() => null);
-        if (table) {
-          const featureCols = [
-            "enableInventory",
-            "enableAgentScript",
-            "enableAgentActions",
-            "enableAgentFaq",
-            "enableAgentKnowledge"
-          ];
-          for (const col of featureCols) {
-            if (!(table as any)[col]) {
-              await qi.addColumn("CompaniesSettings", col, {
-                type: "BOOLEAN",
-                allowNull: false,
-                defaultValue: true
-              } as any);
-            }
-          }
+      ensureTableColumns("CompaniesSettings", [
+        {
+          name: "enableInventory",
+          pgSql: "BOOLEAN NOT NULL DEFAULT TRUE",
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: true
+        },
+        {
+          name: "enableAgentScript",
+          pgSql: "BOOLEAN NOT NULL DEFAULT TRUE",
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: true
+        },
+        {
+          name: "enableAgentActions",
+          pgSql: "BOOLEAN NOT NULL DEFAULT TRUE",
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: true
+        },
+        {
+          name: "enableAgentFaq",
+          pgSql: "BOOLEAN NOT NULL DEFAULT TRUE",
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: true
+        },
+        {
+          name: "enableAgentKnowledge",
+          pgSql: "BOOLEAN NOT NULL DEFAULT TRUE",
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: true
         }
-      })(),
+      ]),
       10000,
       "ensureDatabase CompaniesSettings feature toggles"
     );
@@ -96,52 +155,48 @@ export async function ensureDatabase(): Promise<void> {
   }
   try {
     await withTimeout(
-      (async () => {
-        const qi = sequelize.getQueryInterface();
-        const queueTable = await qi.describeTable("Queues").catch(() => null);
-        if (queueTable) {
-          if (!(queueTable as any).followUpEnabled) {
-            await qi.addColumn("Queues", "followUpEnabled", {
-              type: "BOOLEAN",
-              allowNull: false,
-              defaultValue: false
-            } as any);
-          }
-          if (!(queueTable as any).followUpPromptId) {
-            await qi.addColumn("Queues", "followUpPromptId", {
-              type: "INTEGER",
-              allowNull: true
-            } as any);
-          }
-          if (!(queueTable as any).followUpTriggerMode) {
-            await qi.addColumn("Queues", "followUpTriggerMode", {
-              type: "VARCHAR(255)",
-              allowNull: false,
-              defaultValue: "after_hours"
-            } as any);
-          }
-          if (!(queueTable as any).followUpDelayHours) {
-            await qi.addColumn("Queues", "followUpDelayHours", {
-              type: "DOUBLE PRECISION",
-              allowNull: false,
-              defaultValue: 24
-            } as any);
-          }
-          if (!(queueTable as any).followUpMaxAttempts) {
-            await qi.addColumn("Queues", "followUpMaxAttempts", {
-              type: "INTEGER",
-              allowNull: false,
-              defaultValue: 1
-            } as any);
-          }
-          if (!(queueTable as any).followUpInstructions) {
-            await qi.addColumn("Queues", "followUpInstructions", {
-              type: "TEXT",
-              allowNull: true
-            } as any);
-          }
+      ensureTableColumns("Queues", [
+        {
+          name: "followUpEnabled",
+          pgSql: "BOOLEAN NOT NULL DEFAULT FALSE",
+          type: DataTypes.BOOLEAN,
+          allowNull: false,
+          defaultValue: false
+        },
+        {
+          name: "followUpPromptId",
+          pgSql: "INTEGER NULL",
+          type: DataTypes.INTEGER,
+          allowNull: true
+        },
+        {
+          name: "followUpTriggerMode",
+          pgSql: "VARCHAR(255) NOT NULL DEFAULT 'after_hours'",
+          type: DataTypes.STRING,
+          allowNull: false,
+          defaultValue: "after_hours"
+        },
+        {
+          name: "followUpDelayHours",
+          pgSql: "DOUBLE PRECISION NOT NULL DEFAULT 24",
+          type: DataTypes.FLOAT,
+          allowNull: false,
+          defaultValue: 24
+        },
+        {
+          name: "followUpMaxAttempts",
+          pgSql: "INTEGER NOT NULL DEFAULT 1",
+          type: DataTypes.INTEGER,
+          allowNull: false,
+          defaultValue: 1
+        },
+        {
+          name: "followUpInstructions",
+          pgSql: "TEXT NULL",
+          type: DataTypes.TEXT,
+          allowNull: true
         }
-      })(),
+      ]),
       10000,
       "ensureDatabase Queues follow-up columns"
     );
