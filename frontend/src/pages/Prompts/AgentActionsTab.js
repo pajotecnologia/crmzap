@@ -1487,17 +1487,6 @@ export default function AgentActionsTab({
     }
   };
 
-  if (loading) {
-    return (
-      <Box>
-        <LinearProgress />
-        <Typography variant="caption" color="textSecondary" style={{ marginTop: 8 }}>
-          Carregando ações inteligentes…
-        </Typography>
-      </Box>
-    );
-  }
-
   const visibleActions = useMemo(
     () =>
       inventoryEnabled
@@ -1508,6 +1497,17 @@ export default function AgentActionsTab({
 
   const enabledCount = visibleActions.filter((a) => a.enabled !== false).length;
   const disabledCount = visibleActions.length - enabledCount;
+
+  if (loading) {
+    return (
+      <Box>
+        <LinearProgress />
+        <Typography variant="caption" color="textSecondary" style={{ marginTop: 8 }}>
+          Carregando ações inteligentes…
+        </Typography>
+      </Box>
+    );
+  }
 
   return (
     <Box className={classes.root}>

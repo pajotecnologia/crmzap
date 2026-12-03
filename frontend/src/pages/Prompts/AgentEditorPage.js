@@ -1881,17 +1881,6 @@ export default function AgentEditorPage() {
     }
   };
 
-  if (!isAdmin) return <ForbiddenPage />;
-
-  if (loading) {
-    return (
-      <Box p={3}>
-        <LinearProgress />
-        <Typography style={{ marginTop: 16 }}>Carregando agente…</Typography>
-      </Box>
-    );
-  }
-
   const viewModes = useMemo(
     () => [
       { value: TAB_INTEGRATION, label: "Integração", icon: <Plug size={16} strokeWidth={1.75} /> },
@@ -1920,6 +1909,17 @@ export default function AgentEditorPage() {
       setTab(TAB_RULES);
     }
   }, [viewModes, tab]);
+
+  if (!isAdmin) return <ForbiddenPage />;
+
+  if (loading) {
+    return (
+      <Box p={3}>
+        <LinearProgress />
+        <Typography style={{ marginTop: 16 }}>Carregando agente…</Typography>
+      </Box>
+    );
+  }
 
   const handleBack = () => {
     if (
