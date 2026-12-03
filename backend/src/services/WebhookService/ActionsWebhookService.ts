@@ -1164,6 +1164,7 @@ export const ActionsWebhookService = async (
         console.log('ticket.userId', ticket?.userId)
 
         const queue = await ShowQueueService(nodeSelected?.data?.queue?.id, companyId)
+        const previousTicketQueueId = ticket.queueId;
 
         console.log(`[TICKET UPDATE] Atualizando ticket ${ticket.id} para fila ${queue.id} (${queue.name}) - Status: pending, FlowWebhook: true`);
 
@@ -1223,6 +1224,15 @@ export const ActionsWebhookService = async (
           type: "queue",
           queueId: queue.id
         });
+        if (previousTicketQueueId !== queue.id) {
+          const { onTicketQueueChanged } = await import("../QueueService/QueueFollowUpService");
+          await onTicketQueueChanged({
+            ticketId: ticket.id,
+            companyId,
+            oldQueueId: previousTicketQueueId,
+            newQueueId: queue.id
+          });
+        }
 
         console.log(`[TICKET LOG] Log de fila criado para ticket ${ticket.id} - QueueId: ${queue.id}`);
 

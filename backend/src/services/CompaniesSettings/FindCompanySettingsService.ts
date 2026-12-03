@@ -12,8 +12,9 @@ interface Request {
 const FindCompanySettingsService = async ({
   companyId
 }:Request): Promise<CompaniesSettings> => {
-  const companySettings = await CompaniesSettings.findOne({
-    where: {companyId}
+  const [companySettings] = await CompaniesSettings.findOrCreate({
+    where: { companyId },
+    defaults: { companyId } as any
   });
   return companySettings;
 };

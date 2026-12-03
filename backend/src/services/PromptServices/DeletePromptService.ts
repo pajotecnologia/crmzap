@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
+import Queue from "../../models/Queue";
 import ShowPromptService from "./ShowPromptService";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
 
@@ -43,6 +44,7 @@ const DeletePromptService = async (promptId: number | string, companyId: number 
   const whatsappIds = affectedConnections.map(w => w.id);
 
   await Whatsapp.update({ promptId: null }, { where: { companyId: cid, promptId: pid } });
+  await Queue.update({ followUpPromptId: null }, { where: { companyId: cid, followUpPromptId: pid } });
 
   if (whatsappIds.length) {
     const tickets = await Ticket.findAll({

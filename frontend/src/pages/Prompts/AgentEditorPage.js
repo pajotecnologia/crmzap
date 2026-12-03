@@ -73,6 +73,7 @@ import {
 } from "lucide-react";
 import { getBackendUrl } from "../../config";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import useCompanyFeatureFlags from "../../hooks/useCompanyFeatureFlags";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { toast } from "react-toastify";
@@ -1086,6 +1087,7 @@ export default function AgentEditorPage() {
       : Number.parseInt(String(id), 10);
   const hasValidEditId = !isCreate && promptId != null && !Number.isNaN(promptId);
   const { user } = useContext(AuthContext);
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
   const isAdmin = user?.profile !== "user";
   const [loading, setLoading] = useState(() => (isCreate ? false : hasValidEditId));
   const [saving, setSaving] = useState(false);
@@ -1890,15 +1892,34 @@ export default function AgentEditorPage() {
     );
   }
 
-  const viewModes = [
-    { value: TAB_INTEGRATION, label: "Integração", icon: <Plug size={16} strokeWidth={1.75} /> },
-    { value: TAB_RULES, label: "Regras Gerais", icon: <DescriptionOutlined /> },
-    { value: TAB_SCRIPT, label: "Roteiro", icon: <AccountTreeOutlined /> },
-    { value: TAB_ACTIONS, label: "Ações", icon: <FlashOnOutlined /> },
-    { value: TAB_INVENTORY, label: "Inventário", icon: <Package size={16} strokeWidth={1.75} /> },
-    { value: TAB_FAQ, label: "FAQ", icon: <QuestionAnswerOutlined /> },
-    { value: TAB_KNOW, label: "Conhecimento", icon: <MenuBookOutlined /> }
-  ];
+  const viewModes = useMemo(
+    () => [
+      { value: TAB_INTEGRATION, label: "Integração", icon: <Plug size={16} strokeWidth={1.75} /> },
+      { value: TAB_RULES, label: "Regras Gerais", icon: <DescriptionOutlined /> },
+      ...(companyFeatures.enableAgentScript !== false
+        ? [{ value: TAB_SCRIPT, label: "Roteiro", icon: <AccountTreeOutlined /> }]
+        : []),
+      ...(companyFeatures.enableAgentActions !== false
+        ? [{ value: TAB_ACTIONS, label: "Ações", icon: <FlashOnOutlined /> }]
+        : []),
+      ...(companyFeatures.enableInventory !== false
+        ? [{ value: TAB_INVENTORY, label: "Inventário", icon: <Package size={16} strokeWidth={1.75} /> }]
+        : []),
+      ...(companyFeatures.enableAgentFaq !== false
+        ? [{ value: TAB_FAQ, label: "FAQ", icon: <QuestionAnswerOutlined /> }]
+        : []),
+      ...(companyFeatures.enableAgentKnowledge !== false
+        ? [{ value: TAB_KNOW, label: "Conhecimento", icon: <MenuBookOutlined /> }]
+        : [])
+    ],
+    [companyFeatures]
+  );
+
+  useEffect(() => {
+    if (!viewModes.some((m) => m.value === tab)) {
+      setTab(TAB_RULES);
+    }
+  }, [viewModes, tab]);
 
   const handleBack = () => {
     if (
@@ -2096,7 +2117,13 @@ export default function AgentEditorPage() {
 
             {tab === TAB_ACTIONS && (
               <Box>
-                <AgentActionsTab promptId={promptId} onRegistryUpdated={refreshV2SmartActionsFromDb} />
+                <AgentActionsTab
+                  promptId={promptId}
+                  onRegistryUpdated={refreshV2SmartActionsFromDb}
+                  inventoryEnabled={
+                    companyFeatures.enableInventory !== false && v2.inventory?.enabled !== false
+                  }
+                />
               </Box>
             )}
 

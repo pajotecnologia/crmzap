@@ -1,4 +1,4 @@
-import { AI_BRAIN_SYSTEM_PROMPT } from "./AiBrainCrmTools";
+import { buildAiBrainSystemPromptText } from "./AiBrainCrmTools";
 import type { BrainLlmProvider } from "./brainModelRouting";
 import {
   buildBrainPersonalizationBlock,
@@ -22,6 +22,7 @@ export function buildBrainSystemPrompt(params: {
   voiceMode?: boolean;
   mcpConnections?: string[];
   personalization?: BrainPersonalizationPayload | null;
+  enableInventory?: boolean;
 }): string {
   const modelLabel = String(params.modelId || "").trim() || "—";
 
@@ -124,7 +125,7 @@ export function buildBrainSystemPrompt(params: {
   const personalizationBlock = buildBrainPersonalizationBlock(params.personalization);
 
   return (
-    AI_BRAIN_SYSTEM_PROMPT +
+    buildAiBrainSystemPromptText({ enableInventory: params.enableInventory }) +
     params.userContext +
     params.langInstruction +
     identityBlock +

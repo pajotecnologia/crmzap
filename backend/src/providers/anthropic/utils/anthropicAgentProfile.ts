@@ -3,7 +3,9 @@ export type AnthropicAgentProfileV2 = {
   generalRules?: string;
   attendance?: { script?: string; settings?: Record<string, unknown> };
   faq?: Array<{ question?: string; answer?: string }>;
-  knowledge?: { manualText?: string; websites?: Array<{ url?: string }>; sources?: unknown[] };
+  faqEnabled?: boolean;
+  knowledge?: { enabled?: boolean; manualText?: string; websites?: Array<{ url?: string }>; sources?: unknown[] };
+  knowledgeEnabled?: boolean;
   agent?: {
     name?: string;
     role?: string;
@@ -81,8 +83,10 @@ export function compileAnthropicAgentFromProfile(
 
   const generalRules = String(profile.generalRules || "").trim();
   const attendanceScript = String(profile.attendance?.script || "").trim();
-  const faqBlock = formatFaqBlock(profile.faq);
-  const knowBlock = formatKnowledgeBlock(profile.knowledge);
+  const faqEnabled = profile.faqEnabled !== false;
+  const knowledgeEnabled = profile.knowledgeEnabled !== false && profile.knowledge?.enabled !== false;
+  const faqBlock = faqEnabled ? formatFaqBlock(profile.faq) : "";
+  const knowBlock = knowledgeEnabled ? formatKnowledgeBlock(profile.knowledge) : "";
 
   const systemParts = [generalRules, attendanceScript && `ROTEIRO:\n${attendanceScript}`, faqBlock, knowBlock].filter(
     Boolean

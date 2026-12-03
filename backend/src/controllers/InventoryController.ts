@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { Op } from "sequelize";
 import Inventory from "../models/Inventory";
+import { getCompanyFeatureFlags } from "../helpers/agentFeatureFlags";
 import XLSX from "xlsx";
 
 type IndexQuery = {
@@ -41,6 +42,10 @@ function normalizeReplySettings(input: unknown): Record<string, unknown> | null 
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
+  const flags = await getCompanyFeatureFlags(companyId);
+  if (!flags.enableInventory) {
+    return res.json({ inventory: [], count: 0, hasMore: false, disabled: true });
+  }
   const { searchParam, pageNumber } = req.query as IndexQuery;
 
   const where: any = { companyId };
@@ -63,8 +68,16 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   return res.json({ inventory: rows, count, hasMore });
 };
 
+async function isInventoryDisabledForCompany(companyId: number): Promise<boolean> {
+  const flags = await getCompanyFeatureFlags(companyId);
+  return !flags.enableInventory;
+}
+
 export const show = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const { id } = req.params;
   const record = await Inventory.findOne({ where: { id, companyId } });
   if (!record) {
@@ -75,6 +88,9 @@ export const show = async (req: Request, res: Response): Promise<Response> => {
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const {
     name,
     price,
@@ -123,6 +139,9 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 
 export const update = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const { id } = req.params;
   const data = { ...req.body };
   const record = await Inventory.findOne({ where: { id, companyId } });
@@ -159,6 +178,9 @@ export const bulkUpdateReplySettings = async (
   res: Response
 ): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const ids = Array.isArray(req.body?.ids)
     ? req.body.ids.map((n: unknown) => Number(n)).filter((n: number) => Number.isFinite(n) && n > 0)
     : [];
@@ -185,6 +207,9 @@ export const bulkUpdateReplySettings = async (
 
 export const remove = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const { id } = req.params;
   const record = await Inventory.findOne({ where: { id, companyId } });
   if (!record) {
@@ -200,6 +225,9 @@ export const bulkRemove = async (
   res: Response
 ): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
   const ids: number[] = Array.from(
     new Set(
@@ -240,6 +268,9 @@ export const bulkRemove = async (
 
 export const importFile = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
+  if (await isInventoryDisabledForCompany(companyId)) {
+    return res.status(403).json({ error: "Módulo de inventário desativado nas configurações." });
+  }
   const file = (req as any).file;
   if (!file) {
     return res.status(400).json({ error: "File is required" });

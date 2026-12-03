@@ -25,6 +25,10 @@ import {
   toInventoryPublicView
 } from "../InventoryServices/inventoryAgentHelpers";
 import {
+  isInventoryActionIdentifier,
+  resolveEffectiveAgentFeaturesForCompany
+} from "../../helpers/agentFeatureFlags";
+import {
   formatInventoryCatalogReply,
   formatInventoryProductReply,
   resolveEffectiveInventoryReplyConfig
@@ -181,15 +185,17 @@ export async function listPromptSmartActionTools(
     order: [["id", "ASC"]]
   });
 
-  const invConfig = getAgentInventoryConfig(prompt);
-  const isInventoryDisabled = invConfig.enabled === false;
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
+  if (!features.actionsEnabled) {
+    return [];
+  }
+  const isInventoryDisabled = !features.inventoryEnabled;
 
   return actions
     .filter((action) => action.enabled !== false)
     .filter((action) => {
       if (isInventoryDisabled) {
-        const slug = String(action.slug || action.type || "").toLowerCase().replace(/[_-]/g, "");
-        if (/consultarproduto|passarpreco|consultarestoque|enviarlinkproduto|registrarintencaocompra|preco/.test(slug)) {
+        if (isInventoryActionIdentifier(action.slug || action.type)) {
           return false;
         }
       }
@@ -233,6 +239,16 @@ export async function validatePromptSmartActionToolCall(params: {
   }
   if (action.enabled === false) {
     return { ok: false, reason: `Ação "${params.actionSlug}" está desabilitada.` };
+  }
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    params.prompt,
+    params.ticket.companyId
+  );
+  if (!features.actionsEnabled) {
+    return { ok: false, reason: "Ações inteligentes estão desativadas para esta empresa." };
+  }
+  if (!features.inventoryEnabled && isInventoryActionIdentifier(action.slug || action.type || params.actionSlug)) {
+    return { ok: false, reason: "Inventário está desativado." };
   }
   const baseVars = action.variables && typeof action.variables === "object" ? (action.variables as Record<string, any>) : {};
   const mergedVars: Record<string, unknown> = {
@@ -421,6 +437,20 @@ export async function executeSmartAction(
     }
 
     const branch = inferHandlerBranch(action, actionSlug);
+    const features = await resolveEffectiveAgentFeaturesForCompany(prompt, ticket.companyId);
+    if (!features.actionsEnabled) {
+      return { success: false, message: "" };
+    }
+    const isInvBranch =
+      branch === "consultarProdutos" ||
+      branch === "passarPreco" ||
+      branch === "consultarEstoque" ||
+      branch === "enviarLinkProduto" ||
+      branch === "registrarIntencaoCompra" ||
+      isInventoryActionIdentifier(action.slug || action.type || actionSlug);
+    if (isInvBranch && !features.inventoryEnabled) {
+      return { success: false, message: "" };
+    }
     const isScheduleBranch = branch === "agendamento";
     if (isScheduleBranch && !scheduleExecutionAuthorized(mergedVars)) {
       logger.info(
@@ -666,11 +696,11 @@ async function handleConsultarProdutos(
   ticket?: Ticket,
   prompt?: Prompt
 ): Promise<ActionExecutionResult> {
-  const cfg = getAgentInventoryConfig(prompt);
-  if (cfg.enabled === false) {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
+  if (!features.inventoryEnabled) {
     return {
       success: false,
-      message: "O inventário deste agente está desativado."
+      message: ""
     };
   }
 
@@ -708,6 +738,10 @@ async function handlePassarPreco(
   ticket?: Ticket,
   prompt?: Prompt
 ): Promise<ActionExecutionResult> {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
+  if (!features.inventoryEnabled) {
+    return { success: false, message: "" };
+  }
   const product = await findOneInventoryProductForAgent({ companyId, prompt, variables });
 
   if (!product) {
@@ -746,6 +780,10 @@ async function handleConsultarEstoque(
   ticket?: Ticket,
   prompt?: Prompt
 ): Promise<ActionExecutionResult> {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
+  if (!features.inventoryEnabled) {
+    return { success: false, message: "" };
+  }
   const product = await findOneInventoryProductForAgent({ companyId, prompt, variables });
   if (!product) {
     return {
@@ -779,6 +817,10 @@ async function handleEnviarLinkProduto(
   ticket?: Ticket,
   prompt?: Prompt
 ): Promise<ActionExecutionResult> {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
+  if (!features.inventoryEnabled) {
+    return { success: false, message: "" };
+  }
   const product = await findOneInventoryProductForAgent({ companyId, prompt, variables });
   if (!product) {
     return {
@@ -821,6 +863,10 @@ async function handleRegistrarIntencaoCompra(
   variables?: Record<string, unknown>,
   prompt?: Prompt
 ): Promise<ActionExecutionResult> {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, ticket.companyId);
+  if (!features.inventoryEnabled) {
+    return { success: false, message: "" };
+  }
   const product = await findOneInventoryProductForAgent({
     companyId: ticket.companyId,
     prompt,

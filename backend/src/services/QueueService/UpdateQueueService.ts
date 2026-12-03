@@ -5,6 +5,7 @@ import Chatbot from "../../models/Chatbot";
 import Queue from "../../models/Queue";
 import ShowQueueService from "./ShowQueueService";
 import User from "../../models/User";
+import { normalizeQueueFollowUpFields } from "../../helpers/queueFollowUpConfig";
 
 interface QueueData {
   name?: string;
@@ -24,6 +25,12 @@ interface QueueData {
   tipoIntegracao?: string;
   sendQueueEntryMessage?: boolean;
   queueEntryMessage?: string;
+  followUpEnabled?: boolean;
+  followUpPromptId?: number | null;
+  followUpTriggerMode?: string;
+  followUpDelayHours?: number;
+  followUpMaxAttempts?: number;
+  followUpInstructions?: string | null;
 }
 
 const UpdateQueueService = async (
@@ -110,7 +117,42 @@ const UpdateQueueService = async (
     );
   }
   const { chatbots: _omit, ...scalarUpdate } = queueData;
-  await queue.update(scalarUpdate);
+  const hasFollowUpUpdate =
+    scalarUpdate.followUpEnabled !== undefined ||
+    scalarUpdate.followUpPromptId !== undefined ||
+    scalarUpdate.followUpTriggerMode !== undefined ||
+    scalarUpdate.followUpDelayHours !== undefined ||
+    scalarUpdate.followUpMaxAttempts !== undefined ||
+    scalarUpdate.followUpInstructions !== undefined;
+  const mergedFollowUp = hasFollowUpUpdate
+    ? normalizeQueueFollowUpFields({
+        followUpEnabled:
+          scalarUpdate.followUpEnabled !== undefined
+            ? scalarUpdate.followUpEnabled
+            : queue.followUpEnabled,
+        followUpPromptId:
+          scalarUpdate.followUpPromptId !== undefined
+            ? scalarUpdate.followUpPromptId
+            : queue.followUpPromptId,
+        followUpTriggerMode:
+          scalarUpdate.followUpTriggerMode !== undefined
+            ? scalarUpdate.followUpTriggerMode
+            : queue.followUpTriggerMode,
+        followUpDelayHours:
+          scalarUpdate.followUpDelayHours !== undefined
+            ? scalarUpdate.followUpDelayHours
+            : queue.followUpDelayHours,
+        followUpMaxAttempts:
+          scalarUpdate.followUpMaxAttempts !== undefined
+            ? scalarUpdate.followUpMaxAttempts
+            : queue.followUpMaxAttempts,
+        followUpInstructions:
+          scalarUpdate.followUpInstructions !== undefined
+            ? scalarUpdate.followUpInstructions
+            : queue.followUpInstructions
+      })
+    : {};
+  await queue.update({ ...scalarUpdate, ...mergedFollowUp });
 
   await queue.reload({
     include: [

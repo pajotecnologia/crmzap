@@ -801,7 +801,9 @@ export default function AgentInventoryTab({
           </Box>
         </Box>
         <Box display="flex" alignItems="center" style={{ gap: 10 }}>
-          <Typography style={{ fontSize: 13, fontWeight: 500 }}>Ativo</Typography>
+          <Typography style={{ fontSize: 13, fontWeight: 500 }}>
+            {enabled ? "Ativo" : "Inativo"}
+          </Typography>
           <Switch
             className={classes.switchAccent}
             color="primary"
@@ -816,6 +818,20 @@ export default function AgentInventoryTab({
           />
         </Box>
       </Box>
+
+      {!enabled && (
+        <Box
+          style={{
+            padding: "10px 14px",
+            borderRadius: 10,
+            border: "1px solid rgba(148,163,184,0.3)",
+            background: "rgba(148,163,184,0.08)",
+            fontSize: 12.5
+          }}
+        >
+          Inventário inativo neste agente — a IA ignorará produtos, preços e estoque totalmente nos atendimentos.
+        </Box>
+      )}
 
       <Box
         className={classes.split}

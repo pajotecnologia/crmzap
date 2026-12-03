@@ -96,6 +96,13 @@ import {
   isSilentCustomerSmartActionSlug,
   leadExecutionAuthorized
 } from "../../helpers/assistantCrmActionIntent";
+import {
+  isInventoryActionIdentifier,
+  resolveEffectiveAgentFeaturesForCompany,
+  sanitizeRawAgentBlobsForLlm,
+  sanitizeStoredPromptTextByFeatures,
+  type EffectiveAgentFeatures
+} from "../../helpers/agentFeatureFlags";
 
 export type AgentOrchestratorDecisionType =
   | "reply_only"
@@ -839,7 +846,15 @@ function buildOrchestratorSystemPrompt(params: {
   actions: PromptSmartActionToolMetadata[];
   systemPrompt?: string;
   userText?: string;
+  features?: EffectiveAgentFeatures;
 }): string {
+  const features: EffectiveAgentFeatures = params.features || {
+    inventoryEnabled: true,
+    scriptEnabled: true,
+    actionsEnabled: true,
+    faqEnabled: true,
+    knowledgeEnabled: true
+  };
   const recentTurns = recentTurnsFromMessages(params.recentMessages);
   const digest = buildConversationContextDigest({
     ticket: params.ticket,
@@ -848,24 +863,37 @@ function buildOrchestratorSystemPrompt(params: {
     recentTurns,
     maxTurns: 10
   });
-  const promptText = String((params.prompt as any).prompt || "").trim().slice(0, 50000);
-  const attendanceScript = String((params.prompt as any).attendanceScript || "").trim().slice(0, 16000);
-  const flowSteps = Array.isArray((params.prompt as any).attendanceFlowSteps)
-    ? (params.prompt as any).attendanceFlowSteps
-    : [];
+  const promptTextRaw = String((params.prompt as any).prompt || "").trim().slice(0, 50000);
+  const promptText = sanitizeStoredPromptTextByFeatures(promptTextRaw, features);
+  const attendanceScript = features.scriptEnabled
+    ? String((params.prompt as any).attendanceScript || "").trim().slice(0, 16000)
+    : "";
+  const flowSteps =
+    features.scriptEnabled && Array.isArray((params.prompt as any).attendanceFlowSteps)
+      ? (params.prompt as any).attendanceFlowSteps
+      : [];
   const cargo = (params.prompt as any).cargo || {};
-  const scriptContext = String(
-    (params.prompt as any).attendanceScriptContext ||
-      cargo?.guimoV2Attendance?.scriptContext ||
-      (params.prompt as any).attendanceSettings?.scriptContext ||
-      ""
-  )
-    .trim()
-    .slice(0, 6000);
+  const scriptContext = features.scriptEnabled
+    ? String(
+        (params.prompt as any).attendanceScriptContext ||
+          cargo?.guimoV2Attendance?.scriptContext ||
+          (params.prompt as any).attendanceSettings?.scriptContext ||
+          ""
+      )
+        .trim()
+        .slice(0, 6000)
+    : "";
   const scope = buildWhatsappPromptScopePreamble(params.prompt);
-  const flowAnchor = buildAttendanceFlowLlmAnchor(params.ticket, params.prompt.id);
-  const roteiroCursor = buildRoteiroCursorHint(params.ticket, params.prompt, flowSteps);
-  const firstHint = buildFirstTurnOrchestratorHint(params.ticket, params.prompt, params.recentMessages, flowSteps);
+  const flowAnchor = features.scriptEnabled
+    ? buildAttendanceFlowLlmAnchor(params.ticket, params.prompt.id)
+    : "";
+  const roteiroCursor = features.scriptEnabled
+    ? buildRoteiroCursorHint(params.ticket, params.prompt, flowSteps)
+    : "";
+  const firstHint = features.scriptEnabled
+    ? buildFirstTurnOrchestratorHint(params.ticket, params.prompt, params.recentMessages, flowSteps)
+    : "";
+  const sanitizedBlobs = sanitizeRawAgentBlobsForLlm(params.prompt, features);
 
   let pausedForSideQuest = false;
   try {
@@ -933,8 +961,12 @@ function buildOrchestratorSystemPrompt(params: {
     "- So execute agendamento quando o cliente ACEITAR com clareza E houver dia/horario (ou pedido explicito de marcar).",
     "- Se a frase do cliente nao estiver no roteiro, continue com: regras gerais > objetivo do roteiro > fluxo atual > FAQ > base de conhecimento > historico.",
     "- Nunca invente precos, prazos, politicas ou dados ausentes. Se nao houver informacao nas fontes do agente, diga que nao possui ou ofereca transferencia humana conforme as regras.",
-    "- INVENTARIO: se o cliente perguntar preco, disponibilidade, estoque, catalogo ou link de compra, PAUSE o avanco mecanico do roteiro e use execute_action/reply_and_execute_action com consultarprodutos, passarpreco, consultarestoque ou enviarlinkproduto. Nunca invente preco/estoque — o backend devolve o fato real.",
-    "- Depois de responder com dados do inventario, retome o roteiro de onde parou (proxima pergunta util), sem reiniciar do inicio.",
+    ...(features.inventoryEnabled && features.actionsEnabled
+      ? [
+          "- INVENTARIO: se o cliente perguntar preco, disponibilidade, estoque, catalogo ou link de compra, PAUSE o avanco mecanico do roteiro e use execute_action/reply_and_execute_action com consultarprodutos, passarpreco, consultarestoque ou enviarlinkproduto. Nunca invente preco/estoque — o backend devolve o fato real.",
+          "- Depois de responder com dados do inventario, retome o roteiro de onde parou (proxima pergunta util), sem reiniciar do inicio."
+        ]
+      : []),
     "- Nunca repita etapa, pergunta ou bloco ja enviado/respondido.",
     "- Se o cliente respondeu a pergunta anterior, registre o dado em collectedData e avance; nao confirme e pergunte a mesma coisa novamente.",
     "- Se a pergunta do roteiro já foi respondida em qualquer mensagem posterior, considere a etapa concluída mesmo que a mensagem atual seja apenas uma cobrança.",
@@ -995,9 +1027,9 @@ function buildOrchestratorSystemPrompt(params: {
     "MEMORIA CONSOLIDADA:",
     buildMemoryText(params.ticket, params.prompt.id, params.prompt),
     "",
-    "ACTIONS DISPONIVEIS COMO FERRAMENTAS:",
-    buildActionCatalogText(params.actions),
-    "",
+    ...(features.actionsEnabled
+      ? ["ACTIONS DISPONIVEIS COMO FERRAMENTAS:", buildActionCatalogText(params.actions), ""]
+      : []),
     "REGRAS GERAIS (campo Regras do painel — vinculante; nao contradizer nem ignorar; nada fora daqui + roteiro + cerebro):",
     promptText || "(vazio — use só roteiro/script e blocos JSON.)",
     "",
@@ -1005,21 +1037,25 @@ function buildOrchestratorSystemPrompt(params: {
       ? `SCRIPT / ROTEIRO LONGO (attendanceScript — seguir sentido; na fala ao cliente omita blocos de treino/EXEMPLO):\n${attendanceScript}`
       : "",
     "",
-    "ETAPAS DO ROTEIRO VISUAL (JSON; ordem por stepNumber; alinhar com CURSOR DO ROTEIRO e estado do ticket):",
-    JSON.stringify(
-      flowSteps.slice(0, 30).map((step: any) => ({
-        stepNumber: step.stepNumber,
-        title: step.title,
-        objective: step.objective,
-        expectedReply: step.expectedReply,
-        slotName: step.slotName,
-        customerVisibleText: step.customerVisibleText || step.agentPrompt,
-        branchesIR: step.branchesIR
-      })),
-      null,
-      2
-    ).slice(0, 18000),
-    "",
+    ...(features.scriptEnabled
+      ? [
+          "ETAPAS DO ROTEIRO VISUAL (JSON; ordem por stepNumber; alinhar com CURSOR DO ROTEIRO e estado do ticket):",
+          JSON.stringify(
+            flowSteps.slice(0, 30).map((step: any) => ({
+              stepNumber: step.stepNumber,
+              title: step.title,
+              objective: step.objective,
+              expectedReply: step.expectedReply,
+              slotName: step.slotName,
+              customerVisibleText: step.customerVisibleText || step.agentPrompt,
+              branchesIR: step.branchesIR
+            })),
+            null,
+            2
+          ).slice(0, 18000),
+          ""
+        ]
+      : []),
     params.systemPrompt
       ? ["PROMPT SISTEMA ADICIONAL (runtime):", String(params.systemPrompt).slice(0, 50000)].join("\n")
       : [
@@ -1036,16 +1072,7 @@ function buildOrchestratorSystemPrompt(params: {
         ].join("\n"),
     "",
     "BLOCOS BRUTOS DO AGENTE (cerebro/cargo/produtividade — nunca misturar com outro promptId):",
-    JSON.stringify(
-      {
-        cargo: (params.prompt as any).cargo || null,
-        cerebro: (params.prompt as any).cerebro || null,
-        produtividade: (params.prompt as any).produtividade || null,
-        midias: (params.prompt as any).midias || null
-      },
-      null,
-      2
-    ).slice(0, 30000)
+    JSON.stringify(sanitizedBlobs, null, 2).slice(0, 30000)
   ].join("\n");
 }
 
@@ -1498,25 +1525,29 @@ export async function runAgentOrchestrator(
   );
 
   const recentMessages = await loadRecentMessages(params);
-  const actions = await listPromptSmartActionToolsShared(
+  const features = await resolveEffectiveAgentFeaturesForCompany(
     params.prompt,
     params.ticket.companyId
   );
-  const knowledgeRuntime = useAnthropic || useGemini || useGrok
-    ? { enabled: false, vectorStoreIds: [] as string[], tools: undefined as undefined }
-    : await buildAgentKnowledgeRuntime({
-        companyId: params.ticket.companyId,
-        promptId: params.prompt.id,
-        forceForSideQuest:
-          (params.ticket as any)?.__sideQuestDeferToLlm === true ||
-          Boolean(
-            normalizeAttendanceFlowMemory(
-              (normalizeTicketDataWebhook((params.ticket as any).dataWebhook) as any)
-                ?.attendanceFlow,
-              params.prompt.id
-            ).pausedForSideQuest
-          )
-      });
+  const actions = features.actionsEnabled
+    ? await listPromptSmartActionToolsShared(params.prompt, params.ticket.companyId)
+    : [];
+  const knowledgeRuntime =
+    !features.knowledgeEnabled || useAnthropic || useGemini || useGrok
+      ? { enabled: false, vectorStoreIds: [] as string[], tools: undefined as undefined }
+      : await buildAgentKnowledgeRuntime({
+          companyId: params.ticket.companyId,
+          promptId: params.prompt.id,
+          forceForSideQuest:
+            (params.ticket as any)?.__sideQuestDeferToLlm === true ||
+            Boolean(
+              normalizeAttendanceFlowMemory(
+                (normalizeTicketDataWebhook((params.ticket as any).dataWebhook) as any)
+                  ?.attendanceFlow,
+                params.prompt.id
+              ).pausedForSideQuest
+            )
+        });
   const client = useAnthropic || useGemini || useGrok
     ? null
     : params.openaiClient || new OpenAI({ apiKey });
@@ -1571,7 +1602,8 @@ export async function runAgentOrchestrator(
     recentMessages,
     actions,
     systemPrompt: params.systemPrompt,
-    userText: params.userText
+    userText: params.userText,
+    features
   });
   if (knowledgeRuntime.enabled) {
     system = [
@@ -1794,17 +1826,15 @@ export async function runAgentOrchestrator(
     decision.decision.type === "reply_and_execute_action" ||
     decision.decision.type === "handoff";
 
-  // Se o cliente perguntou preço/produto e a LLM não chamou ferramenta de inventário, força a consulta.
-  {
+  // Se o cliente perguntou preço/produto e a LLM não chamou ferramenta de inventário, força a consulta (só se inventário e ações estiverem ativos).
+  if (features.inventoryEnabled && features.actionsEnabled) {
     const {
       userMessageLooksLikeInventoryQuery,
       classifyInventoryInboundKind,
       extractProductSearchTermFromUserText,
       preferredInventoryActionSlug
     } = await import("../../helpers/inventoryInboundIntent");
-    const { getAgentInventoryConfig } = await import("../InventoryServices/inventoryAgentHelpers");
-    const invCfg = getAgentInventoryConfig(params.prompt);
-    if (invCfg.enabled !== false && userMessageLooksLikeInventoryQuery(params.userText)) {
+    if (userMessageLooksLikeInventoryQuery(params.userText)) {
       const kind = classifyInventoryInboundKind(params.userText);
       const preferredSlug = preferredInventoryActionSlug(kind);
       const currentSlug = String(decision.decision.actionSlug || "").toLowerCase();
@@ -1856,10 +1886,15 @@ export async function runAgentOrchestrator(
   }
 
   const wantsActionForced =
-    decision.decision.type === "execute_action" ||
-    decision.decision.type === "reply_and_execute_action" ||
-    decision.decision.type === "handoff";
-  if (wantsActionForced && decision.decision.actionSlug) {
+    features.actionsEnabled &&
+    (decision.decision.type === "execute_action" ||
+      decision.decision.type === "reply_and_execute_action" ||
+      decision.decision.type === "handoff");
+  if (
+    wantsActionForced &&
+    decision.decision.actionSlug &&
+    (features.inventoryEnabled || !isInventoryActionIdentifier(decision.decision.actionSlug))
+  ) {
     const {
       validatePromptSmartActionToolCall,
       executeSmartAction
@@ -2342,10 +2377,13 @@ export async function runGeminiWhatsappDirectReply(
   }
   const model = resolveGeminiModelId(String((params.prompt as any).model || "").trim());
   const recentMessages = await loadRecentMessages(params);
-  const actions = await listPromptSmartActionToolsShared(
+  const features = await resolveEffectiveAgentFeaturesForCompany(
     params.prompt,
     params.ticket.companyId
   );
+  const actions = features.actionsEnabled
+    ? await listPromptSmartActionToolsShared(params.prompt, params.ticket.companyId)
+    : [];
   const system = [
     buildOrchestratorSystemPrompt({
       prompt: params.prompt,
@@ -2354,7 +2392,8 @@ export async function runGeminiWhatsappDirectReply(
       recentMessages,
       actions,
       systemPrompt: params.systemPrompt,
-      userText: params.userText
+      userText: params.userText,
+      features
     }),
     "",
     "Responda ao cliente em português do Brasil com texto natural (sem JSON).",
@@ -2434,10 +2473,13 @@ export async function runAnthropicWhatsappDirectReply(
     normalizeAgentModelId(String((params.prompt as any).model || "").trim())
   );
   const recentMessages = await loadRecentMessages(params);
-  const actions = await listPromptSmartActionToolsShared(
+  const features = await resolveEffectiveAgentFeaturesForCompany(
     params.prompt,
     params.ticket.companyId
   );
+  const actions = features.actionsEnabled
+    ? await listPromptSmartActionToolsShared(params.prompt, params.ticket.companyId)
+    : [];
   const system = [
     buildOrchestratorSystemPrompt({
       prompt: params.prompt,
@@ -2446,7 +2488,8 @@ export async function runAnthropicWhatsappDirectReply(
       recentMessages,
       actions,
       systemPrompt: params.systemPrompt,
-      userText: params.userText
+      userText: params.userText,
+      features
     }),
     "",
     "Responda ao cliente em português do Brasil com texto natural (sem JSON).",
@@ -2510,10 +2553,13 @@ export async function runGrokWhatsappDirectReply(
   }
   const model = resolveGrokModelId(String((params.prompt as any).model || "").trim());
   const recentMessages = await loadRecentMessages(params);
-  const actions = await listPromptSmartActionToolsShared(
+  const features = await resolveEffectiveAgentFeaturesForCompany(
     params.prompt,
     params.ticket.companyId
   );
+  const actions = features.actionsEnabled
+    ? await listPromptSmartActionToolsShared(params.prompt, params.ticket.companyId)
+    : [];
   const system = [
     buildOrchestratorSystemPrompt({
       prompt: params.prompt,
@@ -2522,7 +2568,8 @@ export async function runGrokWhatsappDirectReply(
       recentMessages,
       actions,
       systemPrompt: params.systemPrompt,
-      userText: params.userText
+      userText: params.userText,
+      features
     }),
     "",
     "Responda ao cliente em português do Brasil com texto natural (sem JSON).",

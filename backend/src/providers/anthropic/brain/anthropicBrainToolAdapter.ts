@@ -3,9 +3,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { buildBrainTools } from "../../../services/AiBrainServices/AiBrainCrmTools";
 
 export function openAiCrmToolsToAnthropic(
-  mcpConnections?: string[]
+  mcpConnections?: string[],
+  opts?: { enableInventory?: boolean }
 ): Anthropic.Messages.Tool[] {
-  const tools = buildBrainTools(mcpConnections);
+  const tools = buildBrainTools(mcpConnections, opts);
   const out: Anthropic.Messages.Tool[] = [];
   for (const t of tools) {
     if (t.type !== "function") continue;

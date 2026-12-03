@@ -115,6 +115,7 @@ import {
   formatProductPriceLine,
 } from "./messageInputComposerUtils";
 import inventoryService from "../../services/inventoryService";
+import useCompanyFeatureFlags from "../../hooks/useCompanyFeatureFlags";
 
 
 const createMp3Recorder = () =>
@@ -1219,6 +1220,7 @@ const MessageInput = ({
   const newMessageBoxRef = useRef(null);
   const sendingRef = useRef(false);
   const [variableBar, setVariableBar] = useState(false);
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
   const [productsAnchor, setProductsAnchor] = useState(null);
   const [inventoryItems, setInventoryItems] = useState([]);
   const [inventoryLoading, setInventoryLoading] = useState(false);
@@ -1867,6 +1869,10 @@ const MessageInput = ({
   }, [inputMessage]);
 
   const loadInventoryForPicker = useCallback(async () => {
+    if (companyFeatures.enableInventory === false) {
+      setInventoryItems([]);
+      return;
+    }
     setInventoryLoading(true);
     try {
       const data = await inventoryService.list({ searchParam: "", pageNumber: 1 });
@@ -1877,7 +1883,7 @@ const MessageInput = ({
     } finally {
       setInventoryLoading(false);
     }
-  }, []);
+  }, [companyFeatures.enableInventory]);
 
   const handleOpenProducts = useCallback(
     (event) => {
@@ -3364,6 +3370,7 @@ const MessageInput = ({
           onPrivateNote={handlePrivateMessage}
           onSchedule={() => setAppointmentModalOpen(true)}
           onOpenVariables={handleOpenVariablesMenu}
+          showProducts={companyFeatures.enableInventory !== false}
           onOpenProducts={handleOpenProducts}
           onFileImageChange={handleChangeMedias}
           onFileDocChange={handleChangeMedias}

@@ -3,6 +3,7 @@ import Inventory from "../../models/Inventory";
 import LeadSale from "../../models/LeadSale";
 import logger from "../../utils/logger";
 import { computeInventoryStatus } from "./inventoryAgentHelpers";
+import { getCompanyFeatureFlags } from "../../helpers/agentFeatureFlags";
 
 type SaleProductLine = {
   id?: number | string;
@@ -51,6 +52,11 @@ export async function decrementInventoryOnSaleWon(
   }
 
   const companyId = Number(sale.companyId);
+  const companyFlags = await getCompanyFeatureFlags(companyId);
+  if (!companyFlags.enableInventory) {
+    return result;
+  }
+
   await sequelize.transaction(async transaction => {
     for (const line of lines) {
       const inventoryId = resolveProductId(line);

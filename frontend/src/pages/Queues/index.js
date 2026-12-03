@@ -1,7 +1,9 @@
 import React, { useEffect, useReducer, useState, useContext } from "react";
 
 import {
+  Box,
   Button,
+  Chip,
   IconButton,
   makeStyles,
   Paper,
@@ -236,7 +238,23 @@ const Queues = ({ renderAsTab }) => {
                   {queues.map((queue) => (
                     <TableRow key={queue.id}>
                       <TableCell align="center">{queue.id}</TableCell>
-                      <TableCell align="center">{queue.name}</TableCell>
+                      <TableCell align="center">
+                        <Box display="flex" alignItems="center" justifyContent="center" flexWrap="wrap" style={{ gap: 6 }}>
+                          <span>{queue.name}</span>
+                          {queue.followUpEnabled && (
+                            <Chip
+                              size="small"
+                              color="primary"
+                              variant="outlined"
+                              label={
+                                queue.followUpTriggerMode === "on_enter"
+                                  ? `IA Follow-up · Ao entrar${queue.followUpPrompt?.name ? ` (${queue.followUpPrompt.name})` : ""}`
+                                  : `IA Follow-up · ${queue.followUpDelayHours || 24}h${queue.followUpPrompt?.name ? ` (${queue.followUpPrompt.name})` : ""}`
+                              }
+                            />
+                          )}
+                        </Box>
+                      </TableCell>
                       <TableCell align="center">
                         <div className={classes.customTableCell}>
                           <span

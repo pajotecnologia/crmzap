@@ -4,6 +4,7 @@ import Chatbot from "../../models/Chatbot";
 import Queue from "../../models/Queue";
 import Company from "../../models/Company";
 import Plan from "../../models/Plan";
+import { normalizeQueueFollowUpFields } from "../../helpers/queueFollowUpConfig";
 
 interface QueueData {
   name: string;
@@ -25,6 +26,12 @@ interface QueueData {
   sendQueueEntryMessage?: boolean;
   queueEntryMessage?: string;
   isSystem?: boolean;
+  followUpEnabled?: boolean;
+  followUpPromptId?: number | null;
+  followUpTriggerMode?: string;
+  followUpDelayHours?: number;
+  followUpMaxAttempts?: number;
+  followUpInstructions?: string | null;
 }
 
 const CreateQueueService = async (queueData: QueueData): Promise<Queue> => {
@@ -110,9 +117,11 @@ const CreateQueueService = async (queueData: QueueData): Promise<Queue> => {
   const cleaned = Object.fromEntries(
     Object.entries(scalarData).filter(([, value]) => value !== undefined)
   ) as Partial<QueueData>;
+  const followUpNorm = normalizeQueueFollowUpFields(cleaned);
 
   const queue = await Queue.create({
     ...cleaned,
+    ...followUpNorm,
     ativarRoteador: cleaned.ativarRoteador ?? false,
     tempoRoteador: cleaned.tempoRoteador ?? 0,
     closeTicket: cleaned.closeTicket ?? false,

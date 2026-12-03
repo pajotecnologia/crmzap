@@ -1,4 +1,6 @@
+import Prompt from "../../models/Prompt";
 import PromptKnowledgeSource from "../../models/PromptKnowledgeSource";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 import logger from "../../utils/logger";
 
 export type AgentKnowledgeRuntime = {
@@ -31,6 +33,14 @@ export async function buildAgentKnowledgeRuntime(params: {
     return { enabled: false, vectorStoreIds: [], tools: [], sourceCount: 0 };
   }
   try {
+    const promptRecord = await Prompt.findByPk(params.promptId).catch(() => null);
+    const features = await resolveEffectiveAgentFeaturesForCompany(
+      promptRecord,
+      params.companyId
+    );
+    if (!features.knowledgeEnabled) {
+      return { enabled: false, vectorStoreIds: [], tools: [], sourceCount: 0 };
+    }
     const rows = await PromptKnowledgeSource.findAll({
       where: {
         companyId: params.companyId,

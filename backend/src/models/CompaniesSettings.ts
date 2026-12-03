@@ -131,6 +131,26 @@ class CompaniesSettings extends Model<CompaniesSettings> {
 
   @Column
   motivosFinalizacao: string; // JSON string com array de motivos padrão
+
+  @Default(true)
+  @Column
+  enableInventory: boolean;
+
+  @Default(true)
+  @Column
+  enableAgentScript: boolean;
+
+  @Default(true)
+  @Column
+  enableAgentActions: boolean;
+
+  @Default(true)
+  @Column
+  enableAgentFaq: boolean;
+
+  @Default(true)
+  @Column
+  enableAgentKnowledge: boolean;
 }
 
 export default CompaniesSettings;

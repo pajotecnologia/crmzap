@@ -88,6 +88,7 @@ import {
   buildSoftDeclineDeferralReply,
   userExpressesSoftDeclineOrDeferral
 } from "../../helpers/assistantUserDeclineIntent";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 
 type Session = any;
 
@@ -366,6 +367,23 @@ export async function tryHandlePromptAttendanceFlowTurn(params: {
   const actionBase = runtimeCounter(params.ticket, FLOW_ACTION_COUNTER_KEY);
   delete (params.ticket as any)[FLOW_LAST_OUTCOME_KEY];
 
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    params.prompt,
+    params.ticket?.companyId
+  );
+  (params.ticket as any).__effectiveAgentFeatures = features;
+  if (!features.scriptEnabled) {
+    return {
+      handled: false,
+      consumedReply: false,
+      sentCount: 0,
+      actionCount: 0,
+      allowLlmFallback: true,
+      source: "v1",
+      reason: "script_disabled"
+    };
+  }
+
   const legacyHandled = await tryHandlePromptAttendanceFlowTurnLegacy(params);
   const v2Outcome = (params.ticket as any)[FLOW_LAST_OUTCOME_KEY] as FlowTurnOutcome | undefined;
   if (v2Outcome) return v2Outcome;
@@ -432,6 +450,11 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
   if (sectionFlags.fluxoEnabled === false) {
     return false;
   }
+  const effectiveFeatures =
+    (ticket as any).__effectiveAgentFeatures ||
+    (await resolveEffectiveAgentFeaturesForCompany(fullPrompt || prompt, ticket.companyId));
+  (ticket as any).__effectiveAgentFeatures = effectiveFeatures;
+  const inventoryEnabled = effectiveFeatures.inventoryEnabled !== false;
 
   /**
    * Recusa/adiamento com roteiro aguardando: NÃO avança etapa e NÃO cola o próximo
@@ -493,14 +516,18 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
     if (!resumeRoteiro) {
       (ticket as any).__lastUserText = bodyMessage;
       (ticket as any).__sideQuestDeferToLlm = true;
-      (ticket as any).__inventoryQueryDeferToLlm = true;
+      if (inventoryEnabled && userMessageLooksLikeInventoryQuery(bodyMessage)) {
+        (ticket as any).__inventoryQueryDeferToLlm = true;
+      }
       (ticket as any).__pausedSideQuestKind =
-        afPeek.sideQuestKind || classifyCustomerSideQuest(bodyMessage) || "other_question";
+        afPeek.sideQuestKind ||
+        classifyCustomerSideQuest(bodyMessage, { inventoryEnabled }) ||
+        "other_question";
       try {
         const dw = normalizeTicketDataWebhook((ticket as any).dataWebhook) as any;
         const afMem = normalizeAttendanceFlowMemory(dw?.attendanceFlow, prompt.id);
         const kind =
-          classifyCustomerSideQuest(bodyMessage) ||
+          classifyCustomerSideQuest(bodyMessage, { inventoryEnabled }) ||
           afMem.sideQuestKind ||
           "other_question";
         const nextAf = {
@@ -584,15 +611,15 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
 
   if (
     !mayStartFromContext &&
-    (userMessageLooksLikeSideQuest(bodyMessage) ||
-    userMessageLooksLikeInventoryQuery(bodyMessage) ||
+    (userMessageLooksLikeSideQuest(bodyMessage, { inventoryEnabled }) ||
+    (inventoryEnabled && userMessageLooksLikeInventoryQuery(bodyMessage)) ||
     looksLikePricingOrOffTopicVersusDateQuestion(bodyMessage) ||
-    (ticket as any).__inventoryQueryDeferToLlm === true ||
+    (inventoryEnabled && (ticket as any).__inventoryQueryDeferToLlm === true) ||
     (ticket as any).__sideQuestDeferToLlm === true)
   ) {
     const awaiting = afPeek.awaitingUserReply === true && Number(afPeek.lastPresentedStep || 0) > 0;
     let skipSideQuestForRoteiroAnswer = false;
-    if (awaiting && !isClearTopicSideQuest(bodyMessage)) {
+    if (awaiting && !isClearTopicSideQuest(bodyMessage, { inventoryEnabled })) {
       try {
         const stepsArr = Array.isArray((fullPrompt as any)?.attendanceFlowSteps)
           ? (fullPrompt as any).attendanceFlowSteps
@@ -603,7 +630,7 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
         const visible = stripAgentFlowScriptTrainingMarkers(String(curStep?.agentPrompt || ""));
         if (
           visible &&
-          !userMessageLooksLikeInventoryQuery(bodyMessage) &&
+          !(inventoryEnabled && userMessageLooksLikeInventoryQuery(bodyMessage)) &&
           !looksLikePricingOrOffTopicVersusDateQuestion(bodyMessage) &&
           plausibleFreeReplyAdvancesStep(visible, bodyMessage)
         ) {
@@ -620,12 +647,14 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
     if (!skipSideQuestForRoteiroAnswer) {
     (ticket as any).__lastUserText = bodyMessage;
     (ticket as any).__sideQuestDeferToLlm = true;
-    (ticket as any).__inventoryQueryDeferToLlm = true;
+    if (inventoryEnabled && userMessageLooksLikeInventoryQuery(bodyMessage)) {
+      (ticket as any).__inventoryQueryDeferToLlm = true;
+    }
     try {
       const dw = normalizeTicketDataWebhook((ticket as any).dataWebhook) as any;
       const afMem = normalizeAttendanceFlowMemory(dw?.attendanceFlow, prompt.id);
       const kind =
-        classifyCustomerSideQuest(bodyMessage) ||
+        classifyCustomerSideQuest(bodyMessage, { inventoryEnabled }) ||
         afMem.sideQuestKind ||
         "other_question";
       (ticket as any).__pausedSideQuestKind = kind;
@@ -1252,8 +1281,8 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
       ? isGreetingStepAcceptableReply(answer)
       : shouldAdvanceOnFreeReply(answer) &&
         !isTrivialFlowInboundNoise(answer) &&
-        !userMessageLooksLikeSideQuest(answer) &&
-        !userMessageLooksLikeInventoryQuery(answer) &&
+        !userMessageLooksLikeSideQuest(answer, { inventoryEnabled }) &&
+        !(inventoryEnabled && userMessageLooksLikeInventoryQuery(answer)) &&
         !looksLikePricingOrOffTopicVersusDateQuestion(answer) &&
         plausibleFreeReplyAdvancesStep(visible, answer);
     if (!acceptsReply) return false;
@@ -1679,8 +1708,8 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
       String(bodyMessage || "").trim().length > 0 &&
       (!options || options.length === 0) &&
       shouldAdvanceOnFreeReply(bodyMessage) &&
-      !userMessageLooksLikeSideQuest(bodyMessage) &&
-      !userMessageLooksLikeInventoryQuery(bodyMessage) &&
+      !userMessageLooksLikeSideQuest(bodyMessage, { inventoryEnabled }) &&
+      !(inventoryEnabled && userMessageLooksLikeInventoryQuery(bodyMessage)) &&
       customerVisibleStepEndsWithQuestionOrCommand(String(current?.agentPrompt || "")) &&
       plausibleFreeReplyAdvancesStep(
         stripAgentFlowScriptTrainingMarkers(String(current?.agentPrompt || "")),
@@ -1740,8 +1769,8 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
       af.awaitingUserReply === true &&
       shouldAdvanceOnFreeReply(bodyMessage) &&
       !isTrivialFlowInboundNoise(bodyMessage) &&
-      !userMessageLooksLikeSideQuest(bodyMessage) &&
-      !userMessageLooksLikeInventoryQuery(bodyMessage) &&
+      !userMessageLooksLikeSideQuest(bodyMessage, { inventoryEnabled }) &&
+      !(inventoryEnabled && userMessageLooksLikeInventoryQuery(bodyMessage)) &&
       !looksLikePricingOrOffTopicVersusDateQuestion(bodyMessage)
     ) {
       /**

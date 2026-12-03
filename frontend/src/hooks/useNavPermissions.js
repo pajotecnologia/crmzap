@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { AuthContext } from "../context/Auth/AuthContext";
 import usePlans from "./usePlans";
 import useHelps from "./useHelps";
+import useCompanyFeatureFlags from "./useCompanyFeatureFlags";
 import { isFreeTrialUser } from "../helpers/trialIntegrationFilter";
 
 export const INTERNAL_AUTOMATION_EMAIL = "admin@admin.com";
@@ -28,6 +29,7 @@ export default function useNavPermissions() {
   const { user } = useContext(AuthContext);
   const { getPlanCompany } = usePlans();
   const { list: listHelps } = useHelps();
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
   const [plan, setPlan] = useState(EMPTY_PLAN);
   const [hasHelps, setHasHelps] = useState(false);
 
@@ -88,6 +90,7 @@ export default function useNavPermissions() {
     showAgents: Boolean(plan.useOpenAi || (user?.profile && user.profile !== "user")),
     showSchedules: plan.useSchedules,
     showCampaigns: plan.useCampaigns,
+    showInventory: companyFeatures.enableInventory !== false,
     showPlatformApi: !freeTrial,
     showMessagesApi: freeTrial && plan.useExternalApi,
   };

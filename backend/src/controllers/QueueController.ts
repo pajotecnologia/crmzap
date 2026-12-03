@@ -43,7 +43,13 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     randomizeImmediate,
     tipoIntegracao,
     sendQueueEntryMessage,
-    queueEntryMessage
+    queueEntryMessage,
+    followUpEnabled,
+    followUpPromptId,
+    followUpTriggerMode,
+    followUpDelayHours,
+    followUpMaxAttempts,
+    followUpInstructions
   } = req.body;
   const { companyId } = req.user;
 
@@ -68,7 +74,13 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     randomizeImmediate: randomizeImmediate ?? false,
     tipoIntegracao,
     sendQueueEntryMessage,
-    queueEntryMessage
+    queueEntryMessage,
+    followUpEnabled,
+    followUpPromptId: followUpPromptId === "" ? null : followUpPromptId,
+    followUpTriggerMode,
+    followUpDelayHours,
+    followUpMaxAttempts,
+    followUpInstructions
   });
 
   const io = getIO();
@@ -114,7 +126,13 @@ export const update = async (
     randomizeImmediate,
     tipoIntegracao,
     sendQueueEntryMessage,
-    queueEntryMessage
+    queueEntryMessage,
+    followUpEnabled,
+    followUpPromptId,
+    followUpTriggerMode,
+    followUpDelayHours,
+    followUpMaxAttempts,
+    followUpInstructions
   } = req.body;
 
   const queue = await UpdateQueueService(queueId,
@@ -134,7 +152,13 @@ export const update = async (
     randomizeImmediate,
     tipoIntegracao,
     sendQueueEntryMessage,
-    queueEntryMessage
+    queueEntryMessage,
+    followUpEnabled,
+    followUpPromptId: followUpPromptId === "" ? null : followUpPromptId,
+    followUpTriggerMode,
+    followUpDelayHours,
+    followUpMaxAttempts,
+    followUpInstructions
   },
     companyId,
     +requestUserId);

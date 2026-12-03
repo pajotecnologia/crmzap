@@ -77,12 +77,19 @@ const SIDE_QUEST_PATTERNS: Array<{ kind: CustomerSideQuestKind; re: RegExp }> = 
   }
 ];
 
+export type SideQuestClassifyOpts = {
+  inventoryEnabled?: boolean;
+};
+
 /**
  * True quando a mensagem do cliente pede algo que o roteiro comercial
  * não deve engolir avançando etapa — a prioridade é responder a intenção.
  */
-export function userMessageLooksLikeSideQuest(body: string): boolean {
-  return classifyCustomerSideQuest(body) != null;
+export function userMessageLooksLikeSideQuest(
+  body: string,
+  opts?: SideQuestClassifyOpts
+): boolean {
+  return classifyCustomerSideQuest(body, opts) != null;
 }
 
 /**
@@ -90,17 +97,27 @@ export function userMessageLooksLikeSideQuest(body: string): boolean {
  * tratadas como “resposta plausível” à etapa do roteiro.
  * `other_question` permanece ambígua e pode ceder se a resposta casar com a etapa.
  */
-export function isClearTopicSideQuest(body: string): boolean {
-  const kind = classifyCustomerSideQuest(body);
+export function isClearTopicSideQuest(
+  body: string,
+  opts?: SideQuestClassifyOpts
+): boolean {
+  const kind = classifyCustomerSideQuest(body, opts);
   return kind != null && kind !== "other_question";
 }
 
-export function classifyCustomerSideQuest(body: string): CustomerSideQuestKind | null {
+export function classifyCustomerSideQuest(
+  body: string,
+  opts?: SideQuestClassifyOpts
+): CustomerSideQuestKind | null {
   const raw = String(body || "").trim();
   if (!raw || raw.length < 3) return null;
 
-  if (userMessageLooksLikeInventoryQuery(raw) || looksLikePricingOrOffTopicVersusDateQuestion(raw)) {
+  const inventoryEnabled = opts?.inventoryEnabled !== false;
+  if (inventoryEnabled && userMessageLooksLikeInventoryQuery(raw)) {
     return "inventory";
+  }
+  if (looksLikePricingOrOffTopicVersusDateQuestion(raw)) {
+    return inventoryEnabled ? "inventory" : "pricing";
   }
 
   const t = normalize(raw);

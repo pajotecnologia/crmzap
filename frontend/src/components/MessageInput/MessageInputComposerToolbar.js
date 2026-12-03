@@ -141,6 +141,7 @@ export default function MessageInputComposerToolbar({
   onPrivateNote,
   onSchedule,
   onOpenVariables,
+  showProducts = true,
   onOpenProducts,
   onFileImageChange,
   onFileDocChange,
@@ -245,9 +246,11 @@ export default function MessageInputComposerToolbar({
         <ToolIconButton title="Variáveis (*)" className={classes.toolBtn} onClick={onOpenVariables} disabled={disabled}>
           <DataObjectOutlined style={{ fontSize: ICON }} />
         </ToolIconButton>
-        <ToolIconButton title="Produtos / lista de preços" className={classes.toolBtn} onClick={onOpenProducts} disabled={disabled}>
-          <StorefrontOutlined style={{ fontSize: ICON }} />
-        </ToolIconButton>
+        {showProducts && (
+          <ToolIconButton title="Produtos / lista de preços" className={classes.toolBtn} onClick={onOpenProducts} disabled={disabled}>
+            <StorefrontOutlined style={{ fontSize: ICON }} />
+          </ToolIconButton>
+        )}
       </div>
       <div className={classes.toolsRight}>
         <IconButton

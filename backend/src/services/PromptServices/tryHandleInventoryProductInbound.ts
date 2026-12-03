@@ -20,6 +20,7 @@ import {
   resolveInventoryMediaUrls
 } from "../../helpers/formatInventoryAgentReply";
 import { getAgentInventoryConfig } from "../InventoryServices/inventoryAgentHelpers";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 import { executeSmartAction } from "./PromptSmartActionExecutorService";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
 import { normalizeAttendanceFlowMemory } from "../../helpers/agentAttendanceFlowMemory";
@@ -48,20 +49,25 @@ export async function tryHandleInventoryProductInbound(params: {
   userText: string;
 }): Promise<InventoryInboundHandleResult> {
   const userText = String(params.userText || "").trim();
-  if (!userText || !userMessageLooksLikeInventoryQuery(userText)) {
-    return { handled: false, reply: "", reason: "not_inventory_query" };
-  }
-
   const cfg = getAgentInventoryConfig(params.prompt);
-  const agentReplyCfg = getAgentInventoryReplyConfig(params.prompt);
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    params.prompt,
+    params.ticket?.companyId
+  );
 
-  if (cfg.enabled === false) {
+  if (cfg.enabled === false || !features.inventoryEnabled) {
     return {
       handled: false,
       reply: "",
       reason: "inventory_disabled"
     };
   }
+
+  if (!userText || !userMessageLooksLikeInventoryQuery(userText)) {
+    return { handled: false, reply: "", reason: "not_inventory_query" };
+  }
+
+  const agentReplyCfg = getAgentInventoryReplyConfig(params.prompt);
 
   const kind = classifyInventoryInboundKind(userText);
   const productName = extractProductSearchTermFromUserText(userText);

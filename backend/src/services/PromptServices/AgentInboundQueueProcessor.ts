@@ -4,9 +4,9 @@ import GetWhatsappWbot from "../../helpers/GetWhatsappWbot";
 import ShowTicketService from "../TicketServices/ShowTicketService";
 import ShowWhatsAppService from "../WhatsappService/ShowWhatsAppService";
 import {
-  resolveConnectionAgentFromWhatsapp,
   syntheticPromptIdForAnthropicAgent
 } from "../../providers/anthropic/services/resolveConnectionAgent";
+import { resolveEffectiveAgentForTicket } from "../QueueService/QueueFollowUpService";
 import { syncTicketConnectionAgentContext } from "../../helpers/syncTicketConnectionAgentContext";
 import {
   runAgentOrchestrator,
@@ -48,6 +48,7 @@ import { deliverLinkedInAgentReply } from "../LinkedInServices/deliverLinkedInAg
 import { deliverMetaAgentReply } from "../FacebookServices/deliverMetaAgentReply";
 import { deliverWhatsAppOficialAgentReply } from "../WhatsAppOficial/deliverWhatsAppOficialAgentReply";
 import { markTicketUnderAgentAttendance } from "../TicketServices/markTicketUnderAgentAttendance";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 
 async function deliverOrchestratorReply(params: {
   wbot?: any;
@@ -346,7 +347,7 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
   let connectionRef: import("../../providers/anthropic/services/resolveConnectionAgent").ConnectionAgentRef;
   try {
     const whatsappConn = await ShowWhatsAppService(Number(wa.id), d.companyId);
-    const resolved = await resolveConnectionAgentFromWhatsapp(whatsappConn, d.companyId);
+    const { resolved } = await resolveEffectiveAgentForTicket(ticket, whatsappConn, d.companyId);
     if (!resolved) {
       logger.warn(`[AGENT-INBOUND-QUEUE] job=${job?.id} conexao sem agente`);
       return;
@@ -409,7 +410,9 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
   };
 
   try {
-    if (await shouldRunSmartActionTriggersForPrompt(prompt, ticket)) {
+    const features = await resolveEffectiveAgentFeaturesForCompany(prompt, ticket.companyId);
+
+    if (features.actionsEnabled && (await shouldRunSmartActionTriggersForPrompt(prompt, ticket))) {
       try {
         const r = await resolvePendingIntents(ticket, contact, prompt, userText);
         if (r.handled) {
@@ -439,8 +442,8 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
       }
     }
 
-    // Inventário early (paridade handleOpenAi) — antes do roteiro
-    try {
+    // Inventário early (paridade handleOpenAi) — antes do roteiro (só se inventário ativo)
+    if (features.inventoryEnabled) try {
       const invEarly = await tryHandleInventoryProductInbound({
         prompt,
         ticket,
@@ -526,7 +529,7 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
           return;
         }
       }
-      if (userMessageLooksLikeInventoryQuery(userText)) {
+      if (invEarly.reason !== "inventory_disabled" && userMessageLooksLikeInventoryQuery(userText)) {
         (ticket as any).__inventoryQueryDeferToLlm = true;
       }
     } catch (e) {
@@ -750,7 +753,7 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
       return;
     }
 
-    if (userMessageLooksLikeInventoryQuery(userText)) {
+    if (features.inventoryEnabled && userMessageLooksLikeInventoryQuery(userText)) {
       try {
         const invLate = await tryHandleInventoryProductInbound({
           prompt,
@@ -758,22 +761,24 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
           contact,
           userText
         });
-        const text =
-          invLate.reply ||
-          "Posso te passar o preço e a disponibilidade. Qual produto você quer consultar?";
-        await deliverOrchestratorReply({
-          ...deliverParams,
-          text,
-          userText
-        });
-        await markTicketUnderAgentAttendance(ticket);
-        await markAgentProcessingFinished({
-          ticket,
-          promptId: prompt.id,
-          wid: d.wid || null,
-          ok: true
-        });
-        return;
+        if (invLate.reason !== "inventory_disabled") {
+          const text =
+            invLate.reply ||
+            "Posso te passar o preço e a disponibilidade. Qual produto você quer consultar?";
+          await deliverOrchestratorReply({
+            ...deliverParams,
+            text,
+            userText
+          });
+          await markTicketUnderAgentAttendance(ticket);
+          await markAgentProcessingFinished({
+            ticket,
+            promptId: prompt.id,
+            wid: d.wid || null,
+            ok: true
+          });
+          return;
+        }
       } catch (e) {
         logger.warn(`[AGENT-INBOUND-QUEUE] inventory-late ticket=${ticket.id}:`, e as any);
       }

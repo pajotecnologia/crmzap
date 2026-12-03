@@ -3,6 +3,8 @@ import * as Yup from "yup";
 import { Formik, Form, Field } from "formik";
 import { toast } from "react-toastify";
 import {
+  Chip,
+  FormControl,
   FormControlLabel,
   InputLabel,
   MenuItem,
@@ -135,7 +137,23 @@ const initialState = {
   closeTicket: false,
   typeRandomMode: "RANDOM",
   randomizeImmediate: false,
+  followUpEnabled: false,
+  followUpPromptId: "",
+  followUpTriggerMode: "after_hours",
+  followUpDelayHours: 24,
+  followUpMaxAttempts: 1,
+  followUpInstructions: "",
 };
+
+const FOLLOWUP_DELAY_PRESETS = [
+  { label: "30 min", hours: 0.5 },
+  { label: "1h", hours: 1 },
+  { label: "2h", hours: 2 },
+  { label: "6h", hours: 6 },
+  { label: "12h", hours: 12 },
+  { label: "24h", hours: 24 },
+  { label: "48h", hours: 48 },
+];
 
 const initialStateSchedule = [
   { weekday: "Segunda", weekdayEn: "monday", startTimeA: "08:00", endTimeA: "12:00", startTimeB: "13:00", endTimeB: "18:00" },
@@ -156,6 +174,8 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
   const [schedules, setSchedules] = useState(initialStateSchedule);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [routerOpen, setRouterOpen] = useState(false);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [prompts, setPrompts] = useState([]);
 
   const { get: getSetting } = useCompanySettings();
 
@@ -167,16 +187,53 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
   }, [getSetting]);
 
   useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        let page = 1;
+        let all = [];
+        let hasMore = true;
+        while (hasMore && !cancelled) {
+          const { data } = await api.get("/prompt", { params: { pageNumber: String(page) } });
+          const chunk = Array.isArray(data?.prompts) ? data.prompts : [];
+          all = all.concat(chunk);
+          hasMore = Boolean(data?.hasMore);
+          page += 1;
+          if (page > 100) break;
+        }
+        if (!cancelled) setPrompts(all);
+      } catch {
+        if (!cancelled) setPrompts([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
     if (!queueId || !open) {
       setQueue(initialState);
       setSchedules(initialStateSchedule);
+      setFollowUpOpen(false);
       setTab(0);
       return;
     }
     (async () => {
       try {
         const { data } = await api.get(`/queue/${queueId}`);
-        setQueue({ ...initialState, ...data });
+        setQueue({
+          ...initialState,
+          ...data,
+          followUpEnabled: Boolean(data?.followUpEnabled),
+          followUpPromptId: data?.followUpPromptId != null ? String(data.followUpPromptId) : "",
+          followUpTriggerMode: data?.followUpTriggerMode || "after_hours",
+          followUpDelayHours: data?.followUpDelayHours ?? 24,
+          followUpMaxAttempts: data?.followUpMaxAttempts ?? 1,
+          followUpInstructions: data?.followUpInstructions || "",
+        });
+        setFollowUpOpen(Boolean(data?.followUpEnabled));
         if (Array.isArray(data.schedules) && data.schedules.length > 0) {
           setSchedules(data.schedules);
         }
@@ -198,6 +255,18 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
 
   const handleSaveQueue = async (values) => {
     try {
+      const followUpFields = {
+        followUpEnabled: Boolean(values.followUpEnabled),
+        followUpPromptId:
+          values.followUpPromptId !== "" && values.followUpPromptId != null
+            ? Number(values.followUpPromptId)
+            : null,
+        followUpTriggerMode:
+          values.followUpTriggerMode === "on_enter" ? "on_enter" : "after_hours",
+        followUpDelayHours: Math.max(0.05, Number(values.followUpDelayHours) || 24),
+        followUpMaxAttempts: Math.max(1, Math.min(10, Number(values.followUpMaxAttempts) || 1)),
+        followUpInstructions: String(values.followUpInstructions || "").trim() || null,
+      };
       const payload = queueId
         ? {
             name: values.name,
@@ -210,6 +279,7 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
             closeTicket: values.closeTicket,
             outOfHoursMessage: values.outOfHoursMessage || "",
             schedules,
+            ...followUpFields,
           }
         : {
             name: values.name,
@@ -219,6 +289,7 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
             typeRandomMode: "RANDOM",
             randomizeImmediate: false,
             closeTicket: false,
+            ...followUpFields,
           };
       if (queueId) {
         const { data } = await api.put(`/queue/${queueId}`, payload);
@@ -320,6 +391,166 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
                   }}
                   currentColor={values.color}
                 />
+
+                <div
+                  className={classes.sectionToggle}
+                  onClick={() => setFollowUpOpen((o) => !o)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <span className={classes.sectionLabel}>
+                    Follow-up com IA nesta fila
+                  </span>
+                  {followUpOpen || values.followUpEnabled ? (
+                    <ExpandLess fontSize="small" />
+                  ) : (
+                    <ExpandMore fontSize="small" />
+                  )}
+                </div>
+                <Collapse in={followUpOpen || values.followUpEnabled}>
+                  <Box
+                    style={{
+                      border: "1px solid rgba(99, 102, 241, 0.25)",
+                      borderRadius: 10,
+                      padding: 12,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                      marginBottom: 4,
+                    }}
+                  >
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          color="primary"
+                          checked={Boolean(values.followUpEnabled)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setFieldValue("followUpEnabled", checked);
+                            if (checked) setFollowUpOpen(true);
+                          }}
+                        />
+                      }
+                      label="Ativar envio automático com IA nesta fila"
+                    />
+                    <Typography variant="caption" color="textSecondary">
+                      Quando um lead/ticket entrar nesta fila (sem atendente humano), o Agente IA selecionado envia a mensagem e continua o atendimento nesta fila.
+                    </Typography>
+
+                    {values.followUpEnabled && (
+                      <>
+                        <FormControl variant="outlined" size="small" fullWidth>
+                          <InputLabel id="queue-followup-prompt-label">
+                            Agente IA desta fila
+                          </InputLabel>
+                          <Select
+                            labelId="queue-followup-prompt-label"
+                            label="Agente IA desta fila"
+                            value={values.followUpPromptId ?? ""}
+                            onChange={(e) => setFieldValue("followUpPromptId", e.target.value)}
+                          >
+                            <MenuItem value="">
+                              <em>Usar agente padrão da conexão</em>
+                            </MenuItem>
+                            {prompts.map((p) => (
+                              <MenuItem key={p.id} value={String(p.id)}>
+                                {p.name}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+
+                        <FormControl variant="outlined" size="small" fullWidth>
+                          <InputLabel id="queue-followup-trigger-label">
+                            Quando enviar
+                          </InputLabel>
+                          <Select
+                            labelId="queue-followup-trigger-label"
+                            label="Quando enviar"
+                            value={values.followUpTriggerMode || "after_hours"}
+                            onChange={(e) =>
+                              setFieldValue("followUpTriggerMode", e.target.value)
+                            }
+                          >
+                            <MenuItem value="on_enter">Ao entrar na fila (imediato)</MenuItem>
+                            <MenuItem value="after_hours">
+                              Após X horas na fila sem resposta
+                            </MenuItem>
+                          </Select>
+                        </FormControl>
+
+                        {(values.followUpTriggerMode !== "on_enter" ||
+                          Number(values.followUpMaxAttempts || 1) > 1) && (
+                          <>
+                            <Box display="flex" flexWrap="wrap" style={{ gap: 6 }}>
+                              {FOLLOWUP_DELAY_PRESETS.map((preset) => (
+                                <Chip
+                                  key={preset.label}
+                                  size="small"
+                                  label={preset.label}
+                                  clickable
+                                  color={
+                                    Number(values.followUpDelayHours) === preset.hours
+                                      ? "primary"
+                                      : "default"
+                                  }
+                                  onClick={() =>
+                                    setFieldValue("followUpDelayHours", preset.hours)
+                                  }
+                                />
+                              ))}
+                            </Box>
+                            <TextField
+                              label={
+                                values.followUpTriggerMode === "on_enter"
+                                  ? "Intervalo entre reenvios (horas)"
+                                  : "Aguardar quantas horas"
+                              }
+                              type="number"
+                              variant="outlined"
+                              size="small"
+                              fullWidth
+                              inputProps={{ min: 0.05, max: 720, step: "any" }}
+                              value={values.followUpDelayHours ?? 24}
+                              onChange={(e) =>
+                                setFieldValue("followUpDelayHours", e.target.value)
+                              }
+                              helperText="Aceita decimais (ex.: 0.5 = 30 min, 24 = 1 dia)."
+                            />
+                          </>
+                        )}
+
+                        <TextField
+                          label="Máximo de envios automáticos por entrada"
+                          type="number"
+                          variant="outlined"
+                          size="small"
+                          fullWidth
+                          inputProps={{ min: 1, max: 10, step: 1 }}
+                          value={values.followUpMaxAttempts ?? 1}
+                          onChange={(e) =>
+                            setFieldValue("followUpMaxAttempts", e.target.value)
+                          }
+                          helperText="Para de enviar automaticamente se o cliente responder."
+                        />
+
+                        <TextField
+                          label="Instruções do follow-up (opcional)"
+                          variant="outlined"
+                          size="small"
+                          fullWidth
+                          multiline
+                          rows={3}
+                          value={values.followUpInstructions || ""}
+                          onChange={(e) =>
+                            setFieldValue("followUpInstructions", e.target.value)
+                          }
+                          placeholder="Ex.: Retome o orçamento enviado de forma amigável e pergunte se ficou alguma dúvida."
+                        />
+                      </>
+                    )}
+                  </Box>
+                </Collapse>
 
                 {isEdit && (
                   <>

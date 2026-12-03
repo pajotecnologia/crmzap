@@ -13,6 +13,7 @@ import CheckContactOpenTickets from "../../helpers/CheckContactOpenTickets";
 
 import CreateLogTicketService from "./CreateLogTicketService";
 import ShowTicketService from "./ShowTicketService";
+import { onTicketQueueChanged } from "../QueueService/QueueFollowUpService";
 
 interface Request {
   contactId: number;
@@ -107,6 +108,15 @@ const CreateTicketService = async ({
     ticketId: ticket.id,
     type: "create"
   });
+
+  if (ticket.queueId) {
+    await onTicketQueueChanged({
+      ticketId: ticket.id,
+      companyId,
+      oldQueueId: null,
+      newQueueId: ticket.queueId
+    });
+  }
 
   return ticket;
 };

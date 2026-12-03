@@ -28,6 +28,7 @@ import { normalizeAttendanceFlowMemory } from "../../helpers/agentAttendanceFlow
 import { buildWhereForConnectionAgentHistory } from "../../helpers/connectionAiMessageHistory";
 import { sendGeminiImagesToWhatsapp } from "../../providers/gemini/agents/geminiWhatsappMedia";
 import type { GeminiParsedImage } from "../../providers/gemini/utils/parseGeminiResponse";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 
 export type OficialParityCtx = {
   connection: Whatsapp;
@@ -60,6 +61,14 @@ export async function tryOficialInventoryEarly(
 ): Promise<{ handled: boolean; replied: boolean }> {
   const userText = String(ctx.userText || "").trim();
   if (!userText) return { handled: false, replied: false };
+
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    ctx.prompt,
+    ctx.ticket?.companyId
+  );
+  if (!features.inventoryEnabled) {
+    return { handled: false, replied: false };
+  }
 
   try {
     const invEarly = await tryHandleInventoryProductInbound({
@@ -114,7 +123,7 @@ export async function tryOficialInventoryEarly(
       }
     }
 
-    if (userMessageLooksLikeInventoryQuery(userText)) {
+    if (invEarly.reason !== "inventory_disabled" && userMessageLooksLikeInventoryQuery(userText)) {
       (ctx.ticket as any).__inventoryQueryDeferToLlm = true;
       logger.info(
         `[WA-OFICIAL-AGENT] inventory query sem saída imediata — cede ao LLM ticket=${ctx.ticket.id}`
@@ -162,6 +171,14 @@ export async function tryOficialInventoryLate(
     return { handled: false, replied: false };
   }
 
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    ctx.prompt,
+    ctx.ticket?.companyId
+  );
+  if (!features.inventoryEnabled) {
+    return { handled: false, replied: false };
+  }
+
   try {
     const invLate = await tryHandleInventoryProductInbound({
       prompt: ctx.prompt,
@@ -169,6 +186,9 @@ export async function tryOficialInventoryLate(
       contact: ctx.contact,
       userText
     });
+    if (invLate.reason === "inventory_disabled") {
+      return { handled: false, replied: false };
+    }
     const text =
       invLate.reply ||
       "Posso te passar o preço e a disponibilidade. Qual produto você quer consultar?";

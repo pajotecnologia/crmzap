@@ -38,6 +38,7 @@ import {
 } from "../../helpers/ticketHumanAccept";
 import EnsureTicketWhatsApp from "../../helpers/EnsureTicketWhatsApp";
 import cacheLayer from "../../libs/cache";
+import { onTicketQueueChanged } from "../QueueService/QueueFollowUpService";
 interface TicketData {
   status?: string;
   userId?: number | null;
@@ -616,6 +617,14 @@ const UpdateTicketService = async ({
     if (!isNil(queueId)) {
       queue = await Queue.findByPk(queueId);
       ticketTraking.queuedAt = moment().toDate();
+      if (
+        oldQueueId !== queueId &&
+        queue?.followUpEnabled &&
+        isNil(userId) &&
+        ticketData.isBot === undefined
+      ) {
+        isBot = true;
+      }
     }
 
     // ✅ CORRIGIDO: NUNCA randomizar quando isTransfered = true (transferência manual)
@@ -690,6 +699,15 @@ const UpdateTicketService = async ({
 
           await ticket.reload();
 
+    if (prevQueueId !== ticket.queueId) {
+      await onTicketQueueChanged({
+        ticketId: ticket.id,
+        companyId: ticket.companyId,
+        oldQueueId: prevQueueId,
+        newQueueId: ticket.queueId
+      });
+    }
+
           io.of(`/${companyId}`)
             // .to(oldStatus)
             // .to(ticketId.toString())
@@ -758,6 +776,14 @@ const UpdateTicketService = async ({
         await newTicketTransfer.update(closeOnTransferUpdate);
 
         await newTicketTransfer.reload();
+        if (newTicketTransfer.id !== ticket.id && !isNil(newTicketTransfer.queueId)) {
+          await onTicketQueueChanged({
+            ticketId: newTicketTransfer.id,
+            companyId: ticket.companyId,
+            oldQueueId: null,
+            newQueueId: newTicketTransfer.queueId
+          });
+        }
 
         if (resolvedTransferWhatsappId) {
           await ticketTraking.update({
@@ -1211,6 +1237,15 @@ const UpdateTicketService = async ({
     ticketTraking.queueId = queueId;
 
     await ticket.reload();
+
+    if (prevQueueId !== ticket.queueId) {
+      await onTicketQueueChanged({
+        ticketId: ticket.id,
+        companyId: ticket.companyId,
+        oldQueueId: prevQueueId,
+        newQueueId: ticket.queueId
+      });
+    }
 
     logger.info(`[TICKET] id=${ticket.id} company=${ticket.companyId} ${prevStatus} -> ${ticket.status} | user ${prevUserId} -> ${ticket.userId} | queue ${prevQueueId} -> ${ticket.queueId}`);
 

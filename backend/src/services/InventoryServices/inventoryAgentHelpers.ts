@@ -5,6 +5,7 @@ import {
   expandProductSearchTerms,
   extractProductSearchTermFromUserText
 } from "../../helpers/inventoryInboundIntent";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 
 export type AgentInventoryConfig = {
   enabled?: boolean;
@@ -200,9 +201,13 @@ export async function findInventoryProductsForAgent(params: {
   onlyAvailable?: boolean;
 }): Promise<Inventory[]> {
   const cfg = getAgentInventoryConfig(params.prompt);
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    params.prompt,
+    params.companyId
+  );
   const where: Record<string, unknown> = { companyId: params.companyId };
 
-  if (cfg.enabled === false) {
+  if (cfg.enabled === false || !features.inventoryEnabled) {
     return [];
   }
 

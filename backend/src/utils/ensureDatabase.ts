@@ -68,6 +68,90 @@ export async function ensureDatabase(): Promise<void> {
     await withTimeout(
       (async () => {
         const qi = sequelize.getQueryInterface();
+        const table = await qi.describeTable("CompaniesSettings").catch(() => null);
+        if (table) {
+          const featureCols = [
+            "enableInventory",
+            "enableAgentScript",
+            "enableAgentActions",
+            "enableAgentFaq",
+            "enableAgentKnowledge"
+          ];
+          for (const col of featureCols) {
+            if (!(table as any)[col]) {
+              await qi.addColumn("CompaniesSettings", col, {
+                type: "BOOLEAN",
+                allowNull: false,
+                defaultValue: true
+              } as any);
+            }
+          }
+        }
+      })(),
+      10000,
+      "ensureDatabase CompaniesSettings feature toggles"
+    );
+  } catch {
+    /* ignore */
+  }
+  try {
+    await withTimeout(
+      (async () => {
+        const qi = sequelize.getQueryInterface();
+        const queueTable = await qi.describeTable("Queues").catch(() => null);
+        if (queueTable) {
+          if (!(queueTable as any).followUpEnabled) {
+            await qi.addColumn("Queues", "followUpEnabled", {
+              type: "BOOLEAN",
+              allowNull: false,
+              defaultValue: false
+            } as any);
+          }
+          if (!(queueTable as any).followUpPromptId) {
+            await qi.addColumn("Queues", "followUpPromptId", {
+              type: "INTEGER",
+              allowNull: true
+            } as any);
+          }
+          if (!(queueTable as any).followUpTriggerMode) {
+            await qi.addColumn("Queues", "followUpTriggerMode", {
+              type: "VARCHAR(255)",
+              allowNull: false,
+              defaultValue: "after_hours"
+            } as any);
+          }
+          if (!(queueTable as any).followUpDelayHours) {
+            await qi.addColumn("Queues", "followUpDelayHours", {
+              type: "DOUBLE PRECISION",
+              allowNull: false,
+              defaultValue: 24
+            } as any);
+          }
+          if (!(queueTable as any).followUpMaxAttempts) {
+            await qi.addColumn("Queues", "followUpMaxAttempts", {
+              type: "INTEGER",
+              allowNull: false,
+              defaultValue: 1
+            } as any);
+          }
+          if (!(queueTable as any).followUpInstructions) {
+            await qi.addColumn("Queues", "followUpInstructions", {
+              type: "TEXT",
+              allowNull: true
+            } as any);
+          }
+        }
+      })(),
+      10000,
+      "ensureDatabase Queues follow-up columns"
+    );
+  } catch {
+    /* ignore */
+  }
+  try {
+    await withTimeout(
+      (async () => {
+        const qi = sequelize.getQueryInterface();
         const table = await qi.describeTable("leads_convertidos");
         const cols = ["phone", "city", "state", "document", "website"];
         for (const col of cols) {

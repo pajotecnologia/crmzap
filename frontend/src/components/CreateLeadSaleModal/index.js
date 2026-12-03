@@ -36,6 +36,7 @@ import toastError from "../../errors/toastError";
 import api from "../../services/api";
 import NumberFormat from "react-number-format";
 import inventoryService from "../../services/inventoryService";
+import useCompanyFeatureFlags from "../../hooks/useCompanyFeatureFlags";
 import AddIcon from "@material-ui/icons/Add";
 import RemoveIcon from "@material-ui/icons/Remove";
 import leadPipelinesService from "../../services/leadPipelinesService";
@@ -1744,6 +1745,7 @@ export default function CreateLeadSaleModal({ open, onClose, lead, onSave, pipel
   const [productService, setProductService] = useState("");
   const [priority, setPriority] = useState("Média");
   const [currency, setCurrency] = useState("BRL");
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
   const [inventoryItems, setInventoryItems] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [personType, setPersonType] = useState("cpf");
@@ -1872,11 +1874,13 @@ export default function CreateLeadSaleModal({ open, onClose, lead, onSave, pipel
       try {
         let invItems = [];
         let pipeList = [];
-        try {
-          const data = await inventoryService.list({ searchParam: "", pageNumber: 1 });
-          if (cancelled) return;
-          invItems = Array.isArray(data?.inventory) ? data.inventory : [];
-        } catch { /* ignore */ }
+        if (companyFeatures.enableInventory !== false) {
+          try {
+            const data = await inventoryService.list({ searchParam: "", pageNumber: 1 });
+            if (cancelled) return;
+            invItems = Array.isArray(data?.inventory) ? data.inventory : [];
+          } catch { /* ignore */ }
+        }
         try {
           const list = await leadPipelinesService.list();
           if (cancelled) return;
@@ -2483,6 +2487,7 @@ export default function CreateLeadSaleModal({ open, onClose, lead, onSave, pipel
     currency,
     setCurrency,
     inventoryItems,
+    inventoryEnabled: companyFeatures.enableInventory !== false,
     originChannel,
     setOriginChannel,
     ticket,

@@ -24,6 +24,7 @@ import {
 } from "../../../services/AiBrainServices/brainGeneratedFile";
 import { syncGeneratedFileToIdeBuild } from "../../../services/AiBrainServices/brainSyncGeneratedFileToIde";
 import { brainProviderFromModel } from "../../../services/AiBrainServices/brainModelRouting";
+import { getCompanyFeatureFlags } from "../../../helpers/agentFeatureFlags";
 import logger from "../../../utils/logger";
 
 type Attachment = {
@@ -122,18 +123,20 @@ export async function grokBrainChat(params: ChatParams): Promise<ChatResult> {
   const langLabel = LANGUAGE_MAP[params.language || "pt-BR"] || "português do Brasil";
   const langInstruction = `\n\nIMPORTANTE: Responda SEMPRE em ${langLabel}.`;
 
+  const companyFlags = await getCompanyFeatureFlags(companyId);
   let userContext = "";
   try {
     const [currentUser, company, productCount, leadSaleCount] = await Promise.all([
       User.findByPk(userId, { attributes: ["id", "name", "email", "profile"] }),
       Company.findByPk(companyId, { attributes: ["id", "name", "phone", "email"] }),
-      Inventory.count({ where: { companyId } }),
+      companyFlags.enableInventory ? Inventory.count({ where: { companyId } }) : Promise.resolve(0),
       LeadSale.count({ where: { companyId } })
     ]);
     userContext = `\n\n**CONTEXTO DO USUÁRIO ATUAL:**
 - Usuário: ${currentUser?.name || "?"} (${currentUser?.email || "?"}) — Perfil: ${currentUser?.profile || "?"}
-- Organização: ${company?.name || "?"} (ID: ${companyId})
-- Produtos cadastrados: ${productCount}
+- Organização: ${company?.name || "?"} (ID: ${companyId})${
+      companyFlags.enableInventory ? `\n- Produtos cadastrados: ${productCount}` : ""
+    }
 - Leads de venda: ${leadSaleCount}
 - Data/Hora atual: ${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`;
   } catch {
@@ -151,7 +154,8 @@ export async function grokBrainChat(params: ChatParams): Promise<ChatResult> {
         previousProvider,
         voiceMode: !!params.voiceMode,
         mcpConnections: params.mcpConnections,
-        personalization: parseBrainPersonalization(params.personalization)
+        personalization: parseBrainPersonalization(params.personalization),
+        enableInventory: companyFlags.enableInventory
       })
     }
   ];
@@ -163,7 +167,9 @@ export async function grokBrainChat(params: ChatParams): Promise<ChatResult> {
     });
   }
 
-  const brainTools = buildBrainTools(params.mcpConnections);
+  const brainTools = buildBrainTools(params.mcpConnections, {
+    enableInventory: companyFlags.enableInventory
+  });
   const toolsUsed: string[] = [];
   let finalResponse = "";
   let generatedFile: BrainGeneratedFile | undefined;

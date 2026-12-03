@@ -56,6 +56,7 @@ import { i18n } from "../translate/i18n";
 import useAppTranslation from "../hooks/useAppTranslation";
 
 import useCompanySettings from "../hooks/useSettings/companySettings";
+import useCompanyFeatureFlags from "../hooks/useCompanyFeatureFlags";
 import {
   getSidebarTokens,
   sidebarFocusRing,
@@ -432,6 +433,7 @@ const MainListItems = ({ collapsed, drawerClose, section, ticketsCount = 0 }) =>
   const [hasHelps, setHasHelps] = useState(false);
 
   const { get: getSetting } = useCompanySettings();
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
   const [, setShowWallets] = useState(false);
 
   const isTicketsRouteActive = [
@@ -801,13 +803,15 @@ const MainListItems = ({ collapsed, drawerClose, section, ticketsCount = 0 }) =>
           />
           <Collapse in={openMoreSubmenu} timeout="auto" unmountOnExit className={classes.collapse}>
             <ListItemLink to="/leads-convertidos" primary={translateUi("Empresas (CRM)")} icon={<AppIcon icon={Building2} />} collapsed={collapsed} submenu />
-            <ListItemLink
-              to="/inventory"
-              primary={translateUi("Inventário")}
-              icon={<AppIcon icon={Package} />}
-              collapsed={collapsed}
-              submenu
-            />
+            {companyFeatures.enableInventory !== false && (
+              <ListItemLink
+                to="/inventory"
+                primary={translateUi("Inventário")}
+                icon={<AppIcon icon={Package} />}
+                collapsed={collapsed}
+                submenu
+              />
+            )}
             <ListItemLink to="/todolist" primary={translateUi("Tarefas")} icon={<AppIcon icon={ListTodo} />} collapsed={collapsed} submenu />
             <ListItemLink to="/files" primary={translateUi("Lista de Arquivos")} icon={<AppIcon icon={FileText} />} collapsed={collapsed} submenu />
             <ListItemLink to="/announcements" primary={translateUi("Avisos")} icon={<AppIcon icon={Bell} />} collapsed={collapsed} submenu />

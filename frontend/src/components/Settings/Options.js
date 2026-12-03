@@ -11,6 +11,7 @@ import { makeStyles } from "@material-ui/core/styles";
 
 import { i18n } from "../../translate/i18n";
 import useCompanySettings from "../../hooks/useSettings/companySettings";
+import { emitCompanyFeatureFlagsUpdated } from "../../hooks/useCompanyFeatureFlags";
 import ManualVisualIdentityAdminModal from "./ManualVisualIdentityAdminModal";
 import { isPlatformAdminEmail } from "../../constants/fullOrgSettingsAdmin";
 
@@ -330,6 +331,21 @@ export default function Options(props) {
   const [loadingShowNotificationPending, setLoadingShowNotificationPending] =
     useState(false);
 
+  const [enableInventory, setEnableInventory] = useState(true);
+  const [loadingEnableInventory, setLoadingEnableInventory] = useState(false);
+
+  const [enableAgentScript, setEnableAgentScript] = useState(true);
+  const [loadingEnableAgentScript, setLoadingEnableAgentScript] = useState(false);
+
+  const [enableAgentActions, setEnableAgentActions] = useState(true);
+  const [loadingEnableAgentActions, setLoadingEnableAgentActions] = useState(false);
+
+  const [enableAgentFaq, setEnableAgentFaq] = useState(true);
+  const [loadingEnableAgentFaq, setLoadingEnableAgentFaq] = useState(false);
+
+  const [enableAgentKnowledge, setEnableAgentKnowledge] = useState(true);
+  const [loadingEnableAgentKnowledge, setLoadingEnableAgentKnowledge] = useState(false);
+
   const { update: updateUserCreation } = useSettings();
   const { update } = useCompanySettings();
 
@@ -384,6 +400,11 @@ export default function Options(props) {
       if (key === "sendQueuePositionMessage")
         setSendQueuePositionMessage(value);
       if (key === "showNotificationPending") setShowNotificationPending(value);
+      if (key === "enableInventory") setEnableInventory(value !== false && value !== "false");
+      if (key === "enableAgentScript") setEnableAgentScript(value !== false && value !== "false");
+      if (key === "enableAgentActions") setEnableAgentActions(value !== false && value !== "false");
+      if (key === "enableAgentFaq") setEnableAgentFaq(value !== false && value !== "false");
+      if (key === "enableAgentKnowledge") setEnableAgentKnowledge(value !== false && value !== "false");
     }
   }, [settings]);
 
@@ -660,6 +681,21 @@ export default function Options(props) {
       data: value,
     });
     setLoadingDirectTicketsToWallets(false);
+  }
+
+  async function handleFeatureToggle(column, value, setter, setLoading) {
+    const nextVal = Boolean(value);
+    setter(nextVal);
+    setLoading(true);
+    try {
+      await update({
+        column,
+        data: nextVal,
+      });
+      emitCompanyFeatureFlagsUpdated({ [column]: nextVal });
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -1077,6 +1113,127 @@ export default function Options(props) {
           </Grid>
         </Grid>
         </Box>
+
+      <Box className={classes.sectionBlock}>
+        <Typography className={classes.sectionTitle} component="h2">
+          Módulos e abas do Sistema e Agente IA
+        </Typography>
+        <Typography
+          className={classes.sectionHint}
+          variant="caption"
+          color="textSecondary"
+          component="p"
+        >
+          Libere ou desative o Inventário no sistema e cada aba do Agente IA. Quando uma função estiver inativa, a IA e os processos do sistema a ignoram totalmente.
+        </Typography>
+
+        <Grid container spacing={3} className={classes.optionsGrid}>
+          <Grid xs={12} sm={6} md={4} item className={classes.gridItem}>
+            <OptionSelectField
+              classes={classes}
+              label="Inventário (Sistema e Agente IA)"
+              value={enableInventory}
+              onChange={(e) =>
+                handleFeatureToggle(
+                  "enableInventory",
+                  e.target.value,
+                  setEnableInventory,
+                  setLoadingEnableInventory
+                )
+              }
+              loading={loadingEnableInventory}
+              legend="Quando Inativo, oculta Inventário no menu/vendas/editor IA e faz a IA ignorar produtos, preços e estoque totalmente."
+            >
+              <MenuItem value={true}>Ativo</MenuItem>
+              <MenuItem value={false}>Inativo</MenuItem>
+            </OptionSelectField>
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4} item className={classes.gridItem}>
+            <OptionSelectField
+              classes={classes}
+              label="Aba Roteiro (Agente IA)"
+              value={enableAgentScript}
+              onChange={(e) =>
+                handleFeatureToggle(
+                  "enableAgentScript",
+                  e.target.value,
+                  setEnableAgentScript,
+                  setLoadingEnableAgentScript
+                )
+              }
+              loading={loadingEnableAgentScript}
+              legend="Libera ou oculta a aba Roteiro no editor do Agente IA e o fluxo de etapas durante os atendimentos."
+            >
+              <MenuItem value={true}>Ativo</MenuItem>
+              <MenuItem value={false}>Inativo</MenuItem>
+            </OptionSelectField>
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4} item className={classes.gridItem}>
+            <OptionSelectField
+              classes={classes}
+              label="Aba Ações (Agente IA)"
+              value={enableAgentActions}
+              onChange={(e) =>
+                handleFeatureToggle(
+                  "enableAgentActions",
+                  e.target.value,
+                  setEnableAgentActions,
+                  setLoadingEnableAgentActions
+                )
+              }
+              loading={loadingEnableAgentActions}
+              legend="Libera ou oculta a aba Ações no editor do Agente IA e o disparo de ações automáticas."
+            >
+              <MenuItem value={true}>Ativo</MenuItem>
+              <MenuItem value={false}>Inativo</MenuItem>
+            </OptionSelectField>
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4} item className={classes.gridItem}>
+            <OptionSelectField
+              classes={classes}
+              label="Aba FAQ (Agente IA)"
+              value={enableAgentFaq}
+              onChange={(e) =>
+                handleFeatureToggle(
+                  "enableAgentFaq",
+                  e.target.value,
+                  setEnableAgentFaq,
+                  setLoadingEnableAgentFaq
+                )
+              }
+              loading={loadingEnableAgentFaq}
+              legend="Libera ou oculta a aba FAQ no editor do Agente IA e o uso de perguntas frequentes pela IA."
+            >
+              <MenuItem value={true}>Ativo</MenuItem>
+              <MenuItem value={false}>Inativo</MenuItem>
+            </OptionSelectField>
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4} item className={classes.gridItem}>
+            <OptionSelectField
+              classes={classes}
+              label="Aba Conhecimento (Agente IA)"
+              value={enableAgentKnowledge}
+              onChange={(e) =>
+                handleFeatureToggle(
+                  "enableAgentKnowledge",
+                  e.target.value,
+                  setEnableAgentKnowledge,
+                  setLoadingEnableAgentKnowledge
+                )
+              }
+              loading={loadingEnableAgentKnowledge}
+              legend="Libera ou oculta a aba Conhecimento no editor do Agente IA e o uso de documentos, sites e textos na IA."
+            >
+              <MenuItem value={true}>Ativo</MenuItem>
+              <MenuItem value={false}>Inativo</MenuItem>
+            </OptionSelectField>
+          </Grid>
+        </Grid>
+      </Box>
 
       {enableLGPD === "enabled" && (
         <Box className={classes.sectionBlock}>

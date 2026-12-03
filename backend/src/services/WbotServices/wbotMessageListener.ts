@@ -154,6 +154,7 @@ import ShowPromptService from "../PromptServices/ShowPromptService";
 import { tryHandleInventoryProductInbound } from "../PromptServices/tryHandleInventoryProductInbound";
 import { userMessageLooksLikeInventoryQuery } from "../../helpers/inventoryInboundIntent";
 import { sendInventoryReplyMedia } from "../../helpers/sendInventoryReplyMedia";
+import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
 import ShowCompanyService from "../CompanyService/ShowCompanyService";
 import { expandAgentScriptPlaceholders } from "../../helpers/agentScriptPlaceholders";
 import { resolveOwnedPromptBlobsForRuntime } from "../../helpers/promptJsonOwner";
@@ -162,6 +163,12 @@ import {
   resolveConnectionAgentFromWhatsapp,
   whatsappHasConnectionAgent
 } from "../../providers/anthropic/services/resolveConnectionAgent";
+import {
+  isTicketInFollowUpQueue,
+  recordCustomerInboundOnQueueFollowUp,
+  resolveEffectiveAgentForTicket,
+  whatsappOrFollowUpQueueHasAgent
+} from "../QueueService/QueueFollowUpService";
 import { ensureConnectionAgentTicketState } from "../../helpers/ensureConnectionAgentTicketState";
 import { buildWhereForConnectionAgentHistory } from "../../helpers/connectionAiMessageHistory";
 import { logAiCallDebug } from "../../helpers/aiCallDebugLog";
@@ -1624,6 +1631,12 @@ const verifyQueue = async (
   const companyId = ticket.companyId;
 
   try {
+    if (await isTicketInFollowUpQueue(ticket)) {
+      logger.info(
+        `[verifyQueue] ticket ${ticket.id}: em fila de follow-up IA — fila automática ignorada`
+      );
+      return;
+    }
     const waAgentCheck = await ShowWhatsAppService(wbot.id!, companyId);
     if (whatsappHasConnectionAgent(waAgentCheck)) {
       logger.info(
@@ -3997,7 +4010,7 @@ const handleOpenAi = async (
   let connectionAgentRef: import("../../providers/anthropic/services/resolveConnectionAgent").ConnectionAgentRef | null =
     null;
   try {
-    const resolved = await resolveConnectionAgentFromWhatsapp(whatsappConn, ticket.companyId);
+    const { resolved } = await resolveEffectiveAgentForTicket(ticket, whatsappConn, ticket.companyId);
     if (resolved) {
       prompt = resolved.prompt;
       connectionAgentRef = resolved.ref;
@@ -4122,11 +4135,17 @@ const handleOpenAi = async (
         }
       }
 
+      const effectiveFeatures = await resolveEffectiveAgentFeaturesForCompany(
+        prompt,
+        ticket.companyId
+      );
+
       /**
        * Inventário: pergunta de preço/estoque/produto pausa o roteiro e responde com dados reais
        * ANTES do attendance flow consumir o turno como “resposta livre”.
+       * Ignora totalmente quando inventário está desativado na empresa ou no agente.
        */
-      try {
+      if (effectiveFeatures.inventoryEnabled) try {
         const invEarly = await tryHandleInventoryProductInbound({
           prompt,
           ticket,
@@ -4187,7 +4206,7 @@ const handleOpenAi = async (
             return true;
           }
         }
-        if (userMessageLooksLikeInventoryQuery(bodyMessage)) {
+        if (invEarly.reason !== "inventory_disabled" && userMessageLooksLikeInventoryQuery(bodyMessage)) {
           (ticket as any).__inventoryQueryDeferToLlm = true;
           logger.info(
             `[INVENTORY-INBOUND] ticket ${ticket.id}: query de inventário sem saída imediata — cedendo ao orquestrador`
@@ -4393,9 +4412,10 @@ const handleOpenAi = async (
         });
         return connectionAgentReplySent(ticket);
       }
-      /** Inventário: nunca silenciar pergunta de preço/produto. */
+      /** Inventário: nunca silenciar pergunta de preço/produto (só quando inventário está ativo). */
       if (
         !connectionAgentReplySent(ticket) &&
+        effectiveFeatures.inventoryEnabled &&
         userMessageLooksLikeInventoryQuery(bodyMessage)
       ) {
         try {
@@ -4405,53 +4425,55 @@ const handleOpenAi = async (
             contact,
             userText: bodyMessage
           });
-          const text =
-            invLate.reply ||
-            "Posso te passar o preço e a disponibilidade. Qual produto você quer consultar?";
-          const sentCount = await sendSmartAgentTextBlocks({
-            wbot,
-            msg,
-            ticket,
-            contact,
-            ticketTraking,
-            prompt,
-            text,
-            guardLabel: "inventory-fallback",
-            userText: bodyMessage,
-            skipLlmBlockedReprocess: true
-          });
-          if (sentCount === 0) {
-            const safe = sanitizeAgentCustomerVisibleText(text);
-            if (safe) {
-              const sentMessage = await wbot.sendMessage(msg.key.remoteJid!, {
-                text: `\u200e ${safe}`
-              });
-              await verifyMessage(sentMessage!, ticket, contact, ticketTraking, true, false, true);
-            }
-          }
-          try {
-            await sendInventoryReplyMedia({
+          if (invLate.reason !== "inventory_disabled") {
+            const text =
+              invLate.reply ||
+              "Posso te passar o preço e a disponibilidade. Qual produto você quer consultar?";
+            const sentCount = await sendSmartAgentTextBlocks({
               wbot,
               msg,
               ticket,
               contact,
               ticketTraking,
-              verifyMediaMessage,
-              images: invLate.media?.images || [],
-              documentUrl: invLate.media?.documentUrl,
-              documentName: invLate.media?.documentName
+              prompt,
+              text,
+              guardLabel: "inventory-fallback",
+              userText: bodyMessage,
+              skipLlmBlockedReprocess: true
             });
-          } catch {
-            /* ignore */
+            if (sentCount === 0) {
+              const safe = sanitizeAgentCustomerVisibleText(text);
+              if (safe) {
+                const sentMessage = await wbot.sendMessage(msg.key.remoteJid!, {
+                  text: `\u200e ${safe}`
+                });
+                await verifyMessage(sentMessage!, ticket, contact, ticketTraking, true, false, true);
+              }
+            }
+            try {
+              await sendInventoryReplyMedia({
+                wbot,
+                msg,
+                ticket,
+                contact,
+                ticketTraking,
+                verifyMediaMessage,
+                images: invLate.media?.images || [],
+                documentUrl: invLate.media?.documentUrl,
+                documentName: invLate.media?.documentName
+              });
+            } catch {
+              /* ignore */
+            }
+            markConnectionAgentReplySent(ticket);
+            await markAgentProcessingFinished({
+              ticket,
+              promptId: prompt.id,
+              wid: msg?.key?.id || null,
+              ok: true
+            });
+            return true;
           }
-          markConnectionAgentReplySent(ticket);
-          await markAgentProcessingFinished({
-            ticket,
-            promptId: prompt.id,
-            wid: msg?.key?.id || null,
-            ok: true
-          });
-          return true;
         } catch (e) {
           logger.warn(`[INVENTORY-INBOUND] fallback pós-orquestrador ticket ${ticket.id}`, e as any);
         }
@@ -6078,6 +6100,14 @@ const handleMessage = async (
       console.log(e);
     }
 
+    if (!msg.key.fromMe) {
+      try {
+        await recordCustomerInboundOnQueueFollowUp(ticket);
+      } catch {
+        /* ignore */
+      }
+    }
+
     /**
      * PRIORIDADE MÁXIMA: agente da conexão (GPT ou Claude) antes de fila/campanha/fluxo.
      * Evita "Você está na fila..." quando há agente vinculado em Conexões → Agente IA.
@@ -6089,7 +6119,7 @@ const handleMessage = async (
       !isGroup &&
       ticket.isBot !== false &&
       (ticket.status === "pending" || ticket.status === "open") &&
-      whatsappHasConnectionAgent(whatsapp)
+      (await whatsappOrFollowUpQueueHasAgent(whatsapp, ticket))
     ) {
       const earlyBody = getBodyMessage(msg) || "";
       const earlyHasMedia = !!(
@@ -6321,8 +6351,8 @@ const handleMessage = async (
       | number
       | null
       | undefined;
-    /** Mesma validação que connectionHasAgent: Prompt OpenAI/Claude ou multi-agente Claude na conexão. */
-    const connectionPromptOwnsInboundAi = whatsappHasConnectionAgent(waReceiver);
+    /** Mesma validação que connectionHasAgent: Prompt OpenAI/Claude ou fila com Follow-up IA. */
+    const connectionPromptOwnsInboundAi = await whatsappOrFollowUpQueueHasAgent(waReceiver, ticket);
 
     try {
       logger.info(`[DEBUG-AGENT] wbot.id=${wbot.id} companyId=${companyId}`);
@@ -6366,15 +6396,16 @@ const handleMessage = async (
               logger.warn(`[AI PRIORITY] ticket ${ticket.id}: falha ao limpar awaitingUserResponse —`, e);
             }
           }
+          const keepFollowUpQueue = await isTicketInFollowUpQueue(ticket);
           if (
-            ticket.queueId !== null ||
+            (!keepFollowUpQueue && ticket.queueId !== null) ||
             ticket.userId !== null ||
             (ticket.status !== "pending" && ticket.status !== "open")
           ) {
             await UpdateTicketService({
               ticketData: {
                 status: ticket.status === "open" ? "open" : "pending",
-                queueId: null,
+                ...(keepFollowUpQueue ? {} : { queueId: null }),
                 userId: null,
                 isBot: true
               },
@@ -6633,12 +6664,13 @@ const handleMessage = async (
     ) {
       await ensureConnectionAgentTicketState(ticket, waReceiver, companyId);
       await ticket.reload();
-      // Desabilita fila e atendimento humano enquanto a IA estiver ativa
-      if (ticket.queueId !== null || ticket.userId !== null || (ticket.status !== "pending" && ticket.status !== "open")) {
+      // Desabilita fila humana e atendimento humano enquanto a IA estiver ativa (preserva fila de follow-up IA)
+      const keepFollowUpQueue = await isTicketInFollowUpQueue(ticket);
+      if ((!keepFollowUpQueue && ticket.queueId !== null) || ticket.userId !== null || (ticket.status !== "pending" && ticket.status !== "open")) {
         await UpdateTicketService({
           ticketData: {
             status: ticket.status === "open" ? "open" : "pending",
-            queueId: null,
+            ...(keepFollowUpQueue ? {} : { queueId: null }),
             userId: null,
             isBot: true
           },

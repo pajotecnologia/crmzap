@@ -30,11 +30,14 @@ import { useDate } from "../../hooks/useDate";
 import { AuthContext } from "../../context/Auth/AuthContext";
 
 import notifySound from "../../assets/chat_notify.mp3";
-import useSound from "use-sound";
 import { i18n } from "../../translate/i18n";
 import { useHistory } from "react-router-dom";
 import { format } from "date-fns";
 import { socketConnection, resolveSocketCompanyId } from "../../services/socket";
+import {
+  playNotificationSound,
+  registerNotificationSound,
+} from "../../utils/playNotificationSound";
 
 const useStyles = makeStyles((theme) => ({
   mainPaper: {
@@ -103,14 +106,16 @@ const reducer = (state, action) => {
   }
 };
 
-export default function ChatPopover(volume) {
+export default function ChatPopover({ volume = 1 } = {}) {
   const classes = useStyles();
 
   //   const socketManager = useContext(SocketContext);
-  const { user: loggedUser, socket } = useContext(AuthContext);
+  const { user: loggedUser } = useContext(AuthContext);
   const history = useHistory();
 
   const historyRef = useRef(history);
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
   const [loading, setLoading] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -119,18 +124,22 @@ export default function ChatPopover(volume) {
   const [chats, dispatch] = useReducer(reducer, []);
   const [invisible, setInvisible] = useState(true);
   const { datetimeToClient } = useDate();
-  const [play] = useSound(notifySound, volume);
-  const soundAlertRef = useRef();
 
   useEffect(() => {
-    soundAlertRef.current = play;
+    registerNotificationSound(notifySound);
 
-    if (!("Notification" in window)) {
-      console.log("This browser doesn't support notifications");
-    } else {
-      Notification.requestPermission();
+    if (
+      typeof window !== "undefined" &&
+      typeof window.Notification === "function" &&
+      window.Notification.permission === "default"
+    ) {
+      try {
+        window.Notification.requestPermission();
+      } catch {
+        /* ignore */
+      }
     }
-  }, [play]);
+  }, []);
 
   useEffect(() => {
     dispatch({ type: "RESET" });
@@ -153,8 +162,8 @@ export default function ChatPopover(volume) {
       });
       const socket = socketCompanyId
         ? socketConnection({
-            user: { companyId: loggedUser.companyId, id: loggedUser.id },
-          })
+          user: { companyId: loggedUser.companyId, id: loggedUser.id },
+        })
         : null;
 
       if (!socket) {
@@ -169,25 +178,31 @@ export default function ChatPopover(volume) {
             data.newMessage.senderId !== loggedUser.id &&
             data.chat.users.find((user) => user.userId === loggedUser.id)
           ) {
-            soundAlertRef.current();
+            playNotificationSound(notifySound, volumeRef.current);
 
-            // Check if notifications are permitted
-            if (Notification.permission === "granted") {
-              const notification = new Notification(
-                "Chat interno nº " + data.newMessage.chatId,
-                {
-                  body: `${data.newMessage.sender.name}: ${
-                    data.newMessage.message
-                  } - ${format(new Date(), "HH:mm")}`,
-                  icon: data.newMessage.sender.profileImage,
-                }
-              );
+            if (
+              typeof window !== "undefined" &&
+              typeof window.Notification === "function" &&
+              window.Notification.permission === "granted"
+            ) {
+              try {
+                const notification = new window.Notification(
+                  "Chat interno nº " + data.newMessage.chatId,
+                  {
+                    body: `${data.newMessage?.sender?.name || ""}: ${data.newMessage.message
+                      } - ${format(new Date(), "HH:mm")}`,
+                    icon: data.newMessage?.sender?.profileImage,
+                  }
+                );
 
-              notification.onclick = (e) => {
-                e.preventDefault();
-                window.focus();
-                historyRef.current.push(`/chats/${data.newMessage.chatId}`);
-              };
+                notification.onclick = (e) => {
+                  e.preventDefault();
+                  window.focus();
+                  historyRef.current.push(`/chats/${data.newMessage.chatId}`);
+                };
+              } catch {
+                /* ignore */
+              }
             }
           }
         }
@@ -324,8 +339,8 @@ export default function ChatPopover(volume) {
                           {typeof item.lastMessage === "string"
                             ? item.title || "Chat"
                             : item.lastMessage?.sender?.name ||
-                              item.title ||
-                              "Chat"}
+                            item.title ||
+                            "Chat"}
                         </Typography>
                         <Typography
                           component="span"

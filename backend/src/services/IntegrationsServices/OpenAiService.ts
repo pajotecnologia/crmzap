@@ -33,6 +33,10 @@ import QueueIntegrations from "../../models/QueueIntegrations";
 import User from "../../models/User";
 import UserQueue from "../../models/UserQueue";
 import Whatsapp from "../../models/Whatsapp";
+import {
+  isInventoryActionIdentifier,
+  resolveEffectiveAgentFeaturesForCompany
+} from "../../helpers/agentFeatureFlags";
 import axios from "axios";
 import { getMessageOptions } from "../WbotServices/SendWhatsAppMedia";
 import { onAgentUserInboundText } from "../AgentProactiveServices/onUserInboundAgent";
@@ -508,8 +512,9 @@ function promptHasBrainContent(cerebro: Record<string, any>): boolean {
  */
 export async function getExtensionsForWhatsappAgentPrompt(
   companyId: number,
-  prompt: { id?: number; cargo?: unknown; cerebro?: unknown; produtividade?: unknown }
+  prompt: { id?: number; cargo?: unknown; cerebro?: unknown; produtividade?: unknown; faqEnabled?: boolean; knowledgeEnabled?: boolean }
 ): Promise<{ brainBlock: string; proactiveBlock: string; actionsBlock: string }> {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
   const owned =
     prompt.id != null
       ? resolveOwnedPromptBlobsForRuntime(
@@ -523,17 +528,40 @@ export async function getExtensionsForWhatsappAgentPrompt(
           cerebro: normalizeJsonObject(prompt.cerebro),
           produtividade: normalizeJsonObject(prompt.produtividade)
         };
-  const cerebro = owned.cerebro;
+  const cerebro = { ...owned.cerebro };
+  if (!features.faqEnabled) {
+    cerebro.includeQnaInPrompt = false;
+    cerebro.qna = [];
+  }
+  if (!features.knowledgeEnabled) {
+    cerebro.includeKnowledgeInPrompt = false;
+    cerebro.websites = [];
+    cerebro.manualContext = "";
+    cerebro.fileListId = null;
+  }
   const prod = owned.produtividade;
-  const brainBlock = promptHasBrainContent(cerebro)
-    ? await buildBrainKnowledgePromptBlock(companyId, cerebro)
-    : "";
+  const brainBlock =
+    (features.faqEnabled || features.knowledgeEnabled) &&
+    (promptHasBrainContent(cerebro) || (features.faqEnabled && Array.isArray(cerebro.qna) && cerebro.qna.length > 0))
+      ? await buildBrainKnowledgePromptBlock(companyId, {
+          ...cerebro,
+          includeKnowledgeInPrompt: features.knowledgeEnabled || features.faqEnabled
+        })
+      : "";
 
-  const actionsFromPrompt = prod.actions && typeof prod.actions === "object" ? prod.actions : null;
-  const enabled = Array.isArray(actionsFromPrompt?.enabled) ? actionsFromPrompt.enabled : [];
+  const actionsFromPrompt = prod.actions && typeof prod.actions === "object" ? { ...prod.actions } : null;
+  let enabled = Array.isArray(actionsFromPrompt?.enabled) ? actionsFromPrompt.enabled : [];
+  if (!features.actionsEnabled) {
+    enabled = [];
+  } else if (!features.inventoryEnabled) {
+    enabled = enabled.filter((item: unknown) => !isInventoryActionIdentifier(String(item || "")));
+  }
   const actionsBlock =
-    enabled.length > 0
-      ? await buildAgentActionsPromptBlock(companyId, actionsFromPrompt as Record<string, any>)
+    features.actionsEnabled && enabled.length > 0
+      ? await buildAgentActionsPromptBlock(companyId, {
+          ...(actionsFromPrompt as Record<string, any>),
+          enabled
+        })
       : "";
 
   let proactiveBlock = "";

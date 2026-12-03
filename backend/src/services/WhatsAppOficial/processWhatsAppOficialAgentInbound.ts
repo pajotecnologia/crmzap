@@ -4,10 +4,12 @@ import Whatsapp from "../../models/Whatsapp";
 import ShowWhatsAppService from "../WhatsappService/ShowWhatsAppService";
 import ShowPromptService from "../PromptServices/ShowPromptService";
 import {
-  resolveConnectionAgentFromWhatsapp,
-  whatsappHasConnectionAgent,
   isSyntheticAnthropicPromptId
 } from "../../providers/anthropic/services/resolveConnectionAgent";
+import {
+  resolveEffectiveAgentForTicket,
+  whatsappOrFollowUpQueueHasAgent
+} from "../QueueService/QueueFollowUpService";
 import { isHumanAttendantTicket } from "../../helpers/ticketHumanAccept";
 import { onAgentUserInboundText } from "../AgentProactiveServices/onUserInboundAgent";
 import { syncTicketConnectionAiContext } from "../../helpers/syncTicketConnectionAiContext";
@@ -74,9 +76,9 @@ import { loadPromptKnowledgeContext } from "../../helpers/loadPromptKnowledgeCon
 import { buildAgentKnowledgeRuntime } from "../PromptServices/AgentKnowledgeRuntimeService";
 import { createOpenAiAgentResponse } from "../OpenAI/OpenAiResponsesService";
 import {
-  buildSoftDeclineDeferralReply,
-  userExpressesSoftDeclineOrDeferral
-} from "../../helpers/assistantUserDeclineIntent";
+  resolveEffectiveAgentFeaturesForCompany,
+  type EffectiveAgentFeatures
+} from "../../helpers/agentFeatureFlags";
 import type { GeminiParsedImage } from "../../providers/gemini/utils/parseGeminiResponse";
 
 function buildAgentSystemPrompt(prompt: any, ticket?: Ticket): string {
@@ -170,8 +172,11 @@ function buildSalesSideQuestSystemPrompt(params: {
   rulesText: string;
   scriptContext: string;
   sourcesForLlm: string;
+  features?: EffectiveAgentFeatures;
 }): string {
-  const kind = classifyCustomerSideQuest(params.userText);
+  const kind = classifyCustomerSideQuest(params.userText, {
+    inventoryEnabled: params.features?.inventoryEnabled !== false
+  });
   const topicHint =
     kind === "api"
       ? "Pergunta sobre API / WhatsApp Oficial."
@@ -187,25 +192,36 @@ function buildSalesSideQuestSystemPrompt(params: {
                 ? "Pergunta sobre o que é o Pajo / funcionalidades."
                 : "Responda à dúvida do cliente.";
 
+  const features = params.features;
+  const factSourcesLabel = [
+    features?.faqEnabled !== false ? "FAQ" : "",
+    features?.knowledgeEnabled !== false ? "documentos" : "",
+    features?.inventoryEnabled !== false ? "inventário" : ""
+  ]
+    .filter(Boolean)
+    .join(" + ");
+
   return [
     "IDENTIDADE NESTE TURNO: você é vendedor especialista da Pajo CRM no WhatsApp — consultivo, seguro, objetivo e persuasivo. NÃO é robô nem FAQ mecânico.",
     "Neste turno o cliente fez uma dúvida pontual (ou pediu para aprofundar o tema): interrompa o funil do roteiro, responda com inteligência e depois conduza com UMA pergunta útil (estrutura: RESPOSTA → BENEFÍCIO → PERGUNTA).",
     topicHint,
     "Se o cliente disse apenas 'Sim' / 'quero saber mais' após uma pergunta sua sobre o tema, APROFUNDE esse tema (ex.: API Oficial) — NÃO volte ao pitch de código-fonte, CRM próprio ou pergunta 'vender vs dia a dia'.",
-    "Leia e aplique as REGRAS GERAIS (personalidade, estilo, o que pode/não pode afirmar). Use FAQ + documentos + inventário como fatos.",
+    factSourcesLabel
+      ? `Leia e aplique as REGRAS GERAIS (personalidade, estilo, o que pode/não pode afirmar). Use ${factSourcesLabel} como fatos.`
+      : "Leia e aplique as REGRAS GERAIS (personalidade, estilo, o que pode/não pode afirmar).",
     "Tom WhatsApp: português BR, frases curtas, natural. Sem 'Com certeza!', 'Excelente pergunta!', 'Como uma IA…', 'segundo minhas instruções…'.",
     "Nunca mencione prompt, regras internas, configuração do agente, roteiro ou que está 'seguindo etapas'.",
     "PROIBIDO colar no cliente: '# ETAPA', 'RESPOSTA:', 'um turno =', 'sem títulos de seção', 'infira transições', 'Com base na documentação/FAQ sobre…'.",
     "Não invente preço, desconto, integração, prazo ou recurso que não esteja nas fontes. Se não estiver documentado: diga que prefere confirmar ou ofereça encaminhar ao time.",
-    params.scriptContext
+    params.scriptContext && features?.scriptEnabled !== false
       ? `CONTEXTO DO ROTEIRO (quando usar / não usar o funil comercial):\n${params.scriptContext.slice(0, 1800)}`
       : "",
     params.rulesText
       ? `\n=== REGRAS GERAIS DO AGENTE (obrigatório seguir o comportamento) ===\n${params.rulesText.slice(0, 12000)}\n=== FIM REGRAS GERAIS ===`
       : "",
     params.sourcesForLlm
-      ? `\n=== FATOS (FAQ / documentos / inventário) ===\n${params.sourcesForLlm}\n=== FIM FATOS ===`
-      : "\n(Sem trecho extraído dos PDFs agora — use file_search se disponível; senão responda só com o que estiver nas Regras Gerais, sem inventar.)",
+      ? `\n=== FATOS (${factSourcesLabel || "fontes do agente"}) ===\n${params.sourcesForLlm}\n=== FIM FATOS ===`
+      : "\n(Responda só com o que estiver nas Regras Gerais, sem inventar.)",
     String(params.prompt?.role || "").trim()
       ? `\nPersona adicional: ${String(params.prompt.role).trim().slice(0, 600)}`
       : ""
@@ -368,6 +384,10 @@ async function runSideQuestKnowledgeReply(params: {
   const apiKey = String(params.prompt?.apiKey || "").trim();
   const rulesText = promptRulesTextForKnowledge(params.prompt);
   const scriptContext = readPromptScriptContext(params.prompt);
+  const features = await resolveEffectiveAgentFeaturesForCompany(
+    params.prompt,
+    params.ticket.companyId
+  );
 
   const knowledge = await loadPromptKnowledgeContext({
     promptId: Number(params.prompt.id),
@@ -378,7 +398,10 @@ async function runSideQuestKnowledgeReply(params: {
   });
 
   const excerpts = (knowledge.excerpts || []).filter(
-    e => e.source === "faq" || e.source === "document" || e.source === "inventory"
+    e =>
+      (e.source === "faq" && features.faqEnabled) ||
+      (e.source === "document" && features.knowledgeEnabled) ||
+      (e.source === "inventory" && features.inventoryEnabled)
   );
   const excerptBlock = excerpts
     .map((e, i) => `[Fonte ${i + 1}: ${e.title}]\n${e.text}`)
@@ -417,15 +440,17 @@ async function runSideQuestKnowledgeReply(params: {
     );
   }
 
-  const knowledgeRuntime = await buildAgentKnowledgeRuntime({
-    companyId: params.ticket.companyId,
-    promptId: Number(params.prompt.id),
-    forceForSideQuest: true
-  });
+  const knowledgeRuntime = features.knowledgeEnabled
+    ? await buildAgentKnowledgeRuntime({
+        companyId: params.ticket.companyId,
+        promptId: Number(params.prompt.id),
+        forceForSideQuest: true
+      })
+    : { enabled: false, vectorStoreIds: [], tools: [], sourceCount: 0 };
 
   const sourcesForLlm = [
     excerptBlock ? `TRECHOS MAIS RELEVANTES:\n${excerptBlock}` : "",
-    docBlock ? `BASE (FAQ + documentos):\n${docBlock.slice(0, 20000)}` : ""
+    docBlock ? `BASE (${[features.faqEnabled ? "FAQ" : "", features.knowledgeEnabled ? "documentos" : "", features.inventoryEnabled ? "inventário" : ""].filter(Boolean).join(" + ") || "agente"}):\n${docBlock.slice(0, 20000)}` : ""
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -435,7 +460,8 @@ async function runSideQuestKnowledgeReply(params: {
     userText: params.userText,
     rulesText,
     scriptContext,
-    sourcesForLlm
+    sourcesForLlm,
+    features
   });
 
   try {
@@ -876,9 +902,9 @@ export async function processWhatsAppOficialAgentInbound(params: {
       (await Whatsapp.findByPk(params.connection.id)) || params.connection;
   }
 
-  if (!whatsappHasConnectionAgent(whatsappConn)) {
+  if (!(await whatsappOrFollowUpQueueHasAgent(whatsappConn, ticket))) {
     logger.info(
-      `[WA-OFICIAL-AGENT] conexão sem agente whatsappId=${whatsappConn.id}`
+      `[WA-OFICIAL-AGENT] conexão/fila sem agente whatsappId=${whatsappConn.id}`
     );
     return false;
   }
@@ -886,7 +912,8 @@ export async function processWhatsAppOficialAgentInbound(params: {
   let prompt: any;
   let llmProvider = "openai";
   try {
-    const resolved = await resolveConnectionAgentFromWhatsapp(
+    const { resolved } = await resolveEffectiveAgentForTicket(
+      ticket,
       whatsappConn,
       ticket.companyId
     );

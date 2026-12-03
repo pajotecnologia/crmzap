@@ -30,6 +30,7 @@ import {
   logAnthropicBrainToolError
 } from "../runtime/AnthropicBrainToolsRuntime";
 import { parseAnthropicError } from "../utils/anthropicApiErrors";
+import { getCompanyFeatureFlags } from "../../../helpers/agentFeatureFlags";
 
 interface Attachment {
   originalName: string;
@@ -87,18 +88,20 @@ export async function anthropicBrainChat(params: ChatParams): Promise<ChatResult
   const langLabel = LANGUAGE_MAP[language] || "português do Brasil";
   const langInstruction = `\n\nIMPORTANTE: Responda SEMPRE em ${langLabel}.`;
 
+  const companyFlags = await getCompanyFeatureFlags(companyId);
   let userContext = "";
   try {
     const [currentUser, company, productCount, leadSaleCount] = await Promise.all([
       User.findByPk(userId, { attributes: ["id", "name", "email", "profile"] }),
       Company.findByPk(companyId, { attributes: ["id", "name", "phone", "email"] }),
-      Inventory.count({ where: { companyId } }),
+      companyFlags.enableInventory ? Inventory.count({ where: { companyId } }) : Promise.resolve(0),
       LeadSale.count({ where: { companyId } })
     ]);
     userContext = `\n\n**CONTEXTO DO USUÁRIO ATUAL:**
 - Usuário: ${currentUser?.name || "?"} (${currentUser?.email || "?"}) — Perfil: ${currentUser?.profile || "?"}
-- Organização: ${company?.name || "?"} (ID: ${companyId})
-- Produtos cadastrados: ${productCount}
+- Organização: ${company?.name || "?"} (ID: ${companyId})${
+      companyFlags.enableInventory ? `\n- Produtos cadastrados: ${productCount}` : ""
+    }
 - Leads de venda: ${leadSaleCount}
 - Data/Hora atual: ${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`;
   } catch {
@@ -109,7 +112,9 @@ export async function anthropicBrainChat(params: ChatParams): Promise<ChatResult
     params.model || "claude-sonnet-4-5-20250929"
   );
   const conversationModel = params.persistModel || selectedModel;
-  const anthropicTools = openAiCrmToolsToAnthropic(params.mcpConnections);
+  const anthropicTools = openAiCrmToolsToAnthropic(params.mcpConnections, {
+    enableInventory: companyFlags.enableInventory
+  });
 
   let conversation: AiBrainConversation | null;
   let previousProvider: ReturnType<typeof brainProviderFromModel> | null = null;
@@ -146,7 +151,8 @@ export async function anthropicBrainChat(params: ChatParams): Promise<ChatResult
     previousProvider,
     voiceMode: !!params.voiceMode,
     mcpConnections: params.mcpConnections,
-    personalization: parseBrainPersonalization(params.personalization)
+    personalization: parseBrainPersonalization(params.personalization),
+    enableInventory: companyFlags.enableInventory
   });
 
   await AiBrainMessage.create({

@@ -4,6 +4,7 @@ import {
   runHotLeadJob,
   runReengagementJob
 } from "../services/AgentProactiveServices/runProactiveJobs";
+import { runQueueFollowUpSweep } from "../services/QueueService/QueueFollowUpService";
 
 const CronJob = require("cron").CronJob;
 
@@ -44,5 +45,19 @@ export function initializeAgentProactiveJobs(): void {
     TZ
   );
 
-  logger.info("[AgentProactive] Crons registrados: follow-up 9h, hot lead /30min, reengagement seg 10h");
+  new CronJob(
+    "0 * * * * *",
+    () => {
+      void runQueueFollowUpSweep().catch(e =>
+        logger.error("[QUEUE-FOLLOWUP] Cron sweep erro:", e)
+      );
+    },
+    null,
+    true,
+    TZ
+  );
+
+  logger.info(
+    "[AgentProactive] Crons registrados: follow-up 9h, hot lead /30min, reengagement seg 10h, queue follow-up /1min"
+  );
 }

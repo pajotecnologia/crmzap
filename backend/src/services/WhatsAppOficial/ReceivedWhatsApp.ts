@@ -622,6 +622,15 @@ export class ReceibedWhatsAppService {
         }
       }
 
+      try {
+        const { recordCustomerInboundOnQueueFollowUp } = await import(
+          "../QueueService/QueueFollowUpService"
+        );
+        await recordCustomerInboundOnQueueFollowUp(ticket);
+      } catch {
+        /* ignore */
+      }
+
       // PRIORIDADE MÁXIMA: agente (/prompts) — igual Web: await + claim por wamid (anti-duplicata)
       if (
         !ticket.imported &&
@@ -633,10 +642,10 @@ export class ReceibedWhatsAppService {
         !ticket.userId
       ) {
         try {
-          const { whatsappHasConnectionAgent } = await import(
-            "../../providers/anthropic/services/resolveConnectionAgent"
+          const { whatsappOrFollowUpQueueHasAgent, resolveEffectiveAgentForTicket } = await import(
+            "../QueueService/QueueFollowUpService"
           );
-          if (whatsappHasConnectionAgent(whatsapp)) {
+          if (await whatsappOrFollowUpQueueHasAgent(whatsapp, ticket)) {
             let bodyForAgent = String(
               message.text ||
                 message.interactiveReplyId ||
@@ -647,13 +656,11 @@ export class ReceibedWhatsAppService {
             // Paridade Baileys: áudio inbound → Whisper antes do agente
             if (!bodyForAgent && message.type === "audio" && fileName) {
               try {
-                const { resolveConnectionAgentFromWhatsapp } = await import(
-                  "../../providers/anthropic/services/resolveConnectionAgent"
-                );
                 const { transcribeOficialInboundAudio } = await import(
                   "./transcribeOficialInboundAudio"
                 );
-                const resolved = await resolveConnectionAgentFromWhatsapp(
+                const { resolved } = await resolveEffectiveAgentForTicket(
+                  ticket,
                   whatsapp,
                   companyId
                 );

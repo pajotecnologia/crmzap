@@ -38,6 +38,7 @@ import { syncGeneratedFileToIdeBuild } from "../../../services/AiBrainServices/b
 import { brainProviderFromModel } from "../../../services/AiBrainServices/brainModelRouting";
 import { executeAiBrainCrmTool } from "../../../services/AiBrainServices/AiBrainCrmTools";
 import { openAiCrmToolsToGemini } from "./geminiBrainToolAdapter";
+import { getCompanyFeatureFlags } from "../../../helpers/agentFeatureFlags";
 import {
   appendGeminiFunctionResponses,
   appendGeminiModelTurn,
@@ -87,15 +88,21 @@ function buildLanguageInstruction(language: string): string {
   return `\n\nIMPORTANTE: Responda SEMPRE em ${langLabel}.`;
 }
 
-async function loadUserContext(companyId: number, userId: number): Promise<string> {
+async function loadUserContext(
+  companyId: number,
+  userId: number,
+  enableInventory: boolean
+): Promise<string> {
   try {
     const [currentUser, company, productCount, leadSaleCount] = await Promise.all([
       User.findByPk(userId, { attributes: ["id", "name", "email", "profile"] }),
       Company.findByPk(companyId, { attributes: ["id", "name"] }),
-      Inventory.count({ where: { companyId } }),
+      enableInventory ? Inventory.count({ where: { companyId } }) : Promise.resolve(0),
       LeadSale.count({ where: { companyId } })
     ]);
-    return `\n\n**CONTEXTO:** Usuário ${currentUser?.name || "?"} · Org ${company?.name || "?"} · Produtos ${productCount} · Leads ${leadSaleCount}`;
+    return `\n\n**CONTEXTO:** Usuário ${currentUser?.name || "?"} · Org ${company?.name || "?"}${
+      enableInventory ? ` · Produtos ${productCount}` : ""
+    } · Leads ${leadSaleCount}`;
   } catch {
     return "";
   }
@@ -209,7 +216,10 @@ async function geminiBrainChatWithTools(params: {
   generatedFile?: BrainGeneratedFile;
   codeSnapshot?: { projectTitle: string; files: Record<string, string>; workspaceId?: number };
 }> {
-  const geminiTools = openAiCrmToolsToGemini(params.mcpConnections);
+  const companyFlags = await getCompanyFeatureFlags(params.companyId);
+  const geminiTools = openAiCrmToolsToGemini(params.mcpConnections, {
+    enableInventory: companyFlags.enableInventory
+  });
   const toolHint = params.attachmentParts.length
     ? "\n\nO usuário enviou arquivos em anexo — use as ferramentas CRM quando pedirem ações no sistema."
     : "";
@@ -355,7 +365,8 @@ export async function geminiBrainChat(params: GeminiBrainChatParams): Promise<Ch
   const language = params.language || "pt-BR";
 
   const integration = await GeminiIntegration.findOne({ where: { companyId } });
-  const userContext = await loadUserContext(companyId, userId);
+  const companyFlags = await getCompanyFeatureFlags(companyId);
+  const userContext = await loadUserContext(companyId, userId, companyFlags.enableInventory);
   const langInstruction = buildLanguageInstruction(language);
 
   let conversation: AiBrainConversation;
@@ -400,7 +411,8 @@ export async function geminiBrainChat(params: GeminiBrainChatParams): Promise<Ch
     previousProvider: previousProvider || undefined,
     voiceMode: params.voiceMode,
     mcpConnections: params.mcpConnections,
-    personalization: parseBrainPersonalization(params.personalization)
+    personalization: parseBrainPersonalization(params.personalization),
+    enableInventory: companyFlags.enableInventory
   });
 
   await AiBrainMessage.create({

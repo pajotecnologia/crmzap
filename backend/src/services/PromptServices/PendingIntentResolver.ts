@@ -42,6 +42,10 @@ import {
   type PendingIntent,
   type AgentIntentKind
 } from "./IntentTriggerEngine";
+import {
+  isInventoryActionIdentifier,
+  resolveEffectiveAgentFeaturesForCompany
+} from "../../helpers/agentFeatureFlags";
 
 export interface PendingIntentResolution {
   handled: boolean;
@@ -586,6 +590,19 @@ export async function resolvePendingIntents(
         case "passar_preco":
         case "custom": {
           if (!prompt || !intent.slug) return false;
+          const features = await resolveEffectiveAgentFeaturesForCompany(
+            prompt,
+            ticket.companyId
+          );
+          if (!features.actionsEnabled) return false;
+          if (
+            !features.inventoryEnabled &&
+            (intent.kind === "consult_products" ||
+              intent.kind === "passar_preco" ||
+              isInventoryActionIdentifier(intent.slug))
+          ) {
+            return false;
+          }
           const slug = String(intent.slug);
           const result = await executeSmartAction(
             slug,

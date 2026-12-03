@@ -1338,7 +1338,33 @@ function ActionConfigDialog({
   );
 }
 
-export default function AgentActionsTab({ promptId, anthropicMultiAgentId, onRegistryUpdated }) {
+const INVENTORY_ACTION_SLUGS = [
+  "consultarprodutos",
+  "passarpreco",
+  "consultarestoque",
+  "enviarlinkproduto",
+  "registrarintencaocompra"
+];
+
+function isInventoryAction(actionOrSlug) {
+  const raw =
+    typeof actionOrSlug === "string"
+      ? actionOrSlug
+      : `${actionOrSlug?.slug || ""} ${actionOrSlug?.type || ""}`;
+  const norm = String(raw).toLowerCase().replace(/[_-\s]/g, "");
+  return (
+    INVENTORY_ACTION_SLUGS.some((s) => norm.includes(s)) ||
+    norm === "preco" ||
+    norm === "inventario"
+  );
+}
+
+export default function AgentActionsTab({
+  promptId,
+  anthropicMultiAgentId,
+  onRegistryUpdated,
+  inventoryEnabled = true
+}) {
   const smartActionsBase =
     anthropicMultiAgentId != null && String(anthropicMultiAgentId).trim() !== ""
       ? `/anthropic/multi-agents/${anthropicMultiAgentId}/smart-actions`
@@ -1472,8 +1498,16 @@ export default function AgentActionsTab({ promptId, anthropicMultiAgentId, onReg
     );
   }
 
-  const enabledCount = actions.filter((a) => a.enabled !== false).length;
-  const disabledCount = actions.length - enabledCount;
+  const visibleActions = useMemo(
+    () =>
+      inventoryEnabled
+        ? actions
+        : actions.filter((a) => !isInventoryAction(a)),
+    [actions, inventoryEnabled]
+  );
+
+  const enabledCount = visibleActions.filter((a) => a.enabled !== false).length;
+  const disabledCount = visibleActions.length - enabledCount;
 
   return (
     <Box className={classes.root}>
@@ -1485,7 +1519,7 @@ export default function AgentActionsTab({ promptId, anthropicMultiAgentId, onReg
           <div>
             <Typography className={classes.heroTitle}>Ações inteligentes</Typography>
             <Typography className={classes.heroSubtitle}>
-              {actions.length === 0
+              {visibleActions.length === 0
                 ? "Central de automações desacoplada do roteiro — a IA usa a API OpenAI do agente para entender gatilhos no contexto."
                 : `${enabledCount} ${enabledCount === 1 ? "ativa" : "ativas"} · ${disabledCount} ${disabledCount === 1 ? "inativa" : "inativas"}`}
             </Typography>
@@ -1534,7 +1568,7 @@ export default function AgentActionsTab({ promptId, anthropicMultiAgentId, onReg
         </Box>
       )}
 
-      {actions.length === 0 ? (
+      {visibleActions.length === 0 ? (
         <Paper className={classes.emptyState} elevation={0}>
           <Typography variant="body2" color="textSecondary" paragraph>
             Nenhuma automação neste agente. Escolha um módulo acima ou importe um agente já configurado.
@@ -1544,7 +1578,7 @@ export default function AgentActionsTab({ promptId, anthropicMultiAgentId, onReg
           </Typography>
         </Paper>
       ) : (
-        actions.map((action) => {
+        visibleActions.map((action) => {
           const preset =
             presetBySlug[String(action.slug || "").toLowerCase()] ||
             presetBySlug[String(action.type || "").toLowerCase()];

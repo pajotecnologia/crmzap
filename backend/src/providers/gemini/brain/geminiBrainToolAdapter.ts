@@ -4,9 +4,10 @@ import { buildBrainTools } from "../../../services/AiBrainServices/AiBrainCrmToo
 
 /** Converte ferramentas Brain (OpenAI) para functionDeclarations do Gemini. */
 export function openAiCrmToolsToGemini(
-  mcpConnections?: string[]
+  mcpConnections?: string[],
+  opts?: { enableInventory?: boolean }
 ): FunctionDeclaration[] {
-  const tools = buildBrainTools(mcpConnections);
+  const tools = buildBrainTools(mcpConnections, opts);
   const out: FunctionDeclaration[] = [];
   for (const t of tools) {
     if (t.type !== "function") continue;

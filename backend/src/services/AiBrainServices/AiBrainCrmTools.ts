@@ -38,6 +38,7 @@ import ShowTicketService from "../TicketServices/ShowTicketService";
 import { TelegramConnectionSaveResult } from "../TelegramServices/CreateTelegramConnectionService";
 import CreateTelegramConnectionService from "../TelegramServices/CreateTelegramConnectionService";
 import { getIO } from "../../libs/socket";
+import { getCompanyFeatureFlags } from "../../helpers/agentFeatureFlags";
 import { StartWhatsAppSession } from "../WbotServices/StartWhatsAppSession";
 import UpdateSettingService from "../SettingServices/UpdateSettingService";
 import CompaniesSettings from "../../models/CompaniesSettings";
@@ -1052,10 +1053,25 @@ export const CRM_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   }
 ];
 
+const INVENTORY_BRAIN_TOOL_NAMES = new Set([
+  "search_products",
+  "create_product",
+  "update_product",
+  "delete_product"
+]);
+
 /** Ferramentas CRM + Google Workspace + Figma quando MCPs estão ativos no Brain. */
 export function buildBrainTools(
-  mcpConnections?: string[]
+  mcpConnections?: string[],
+  opts?: { enableInventory?: boolean }
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
+  const enableInventory = opts?.enableInventory !== false;
+  const baseCrmTools = enableInventory
+    ? CRM_TOOLS
+    : CRM_TOOLS.filter((t) => {
+        const name = (t as any)?.function?.name;
+        return !INVENTORY_BRAIN_TOOL_NAMES.has(String(name || ""));
+      });
   const googleTools = filterGoogleToolsForMcp(mcpConnections);
   const figmaTools = filterFigmaToolsForMcp(mcpConnections);
   const githubTools = filterGithubToolsForMcp(mcpConnections);
@@ -1066,8 +1082,19 @@ export function buildBrainTools(
     ...githubTools,
     ...codeTools
   ];
-  if (extra.length === 0) return CRM_TOOLS;
-  return [...CRM_TOOLS, ...extra];
+  if (extra.length === 0) return baseCrmTools;
+  return [...baseCrmTools, ...extra];
+}
+
+export function buildAiBrainSystemPromptText(opts?: { enableInventory?: boolean }): string {
+  if (opts?.enableInventory !== false) return AI_BRAIN_SYSTEM_PROMPT;
+  return AI_BRAIN_SYSTEM_PROMPT
+    .replace(/^[ \t]*-\s*\*\*Buscar, criar, editar e excluir produtos\/invent[aá]rio\*\*.*\r?\n?/gim, "")
+    .replace(/^[ \t]*.*search_products.*\r?\n?/gim, "")
+    .replace(/, produto,/gi, ",")
+    .replace(/produto, /gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export async function executeAiBrainCrmTool(
@@ -1111,6 +1138,16 @@ export async function executeAiBrainCrmTool(
       userId
     );
     if (githubHandled !== null) return githubHandled;
+
+    if (INVENTORY_BRAIN_TOOL_NAMES.has(toolName)) {
+      const flags = await getCompanyFeatureFlags(companyId);
+      if (!flags.enableInventory) {
+        return JSON.stringify({
+          success: false,
+          error: "O módulo de Inventário está desativado nas configurações da empresa."
+        });
+      }
+    }
 
     switch (toolName) {
       case "create_activity": {
@@ -1310,7 +1347,8 @@ export async function executeAiBrainCrmTool(
         let nextValue = args.value;
         let nextDescription = args.description;
 
-        if (args.productName) {
+        const companyFlagsForSale = await getCompanyFeatureFlags(companyId);
+        if (args.productName && companyFlagsForSale.enableInventory) {
           const product = await Inventory.findOne({
             where: {
               companyId,
@@ -1370,7 +1408,7 @@ export async function executeAiBrainCrmTool(
         if (args.tags !== undefined) patch.tags = args.tags;
         if (args.pipelineId !== undefined) patch.pipelineId = Number(args.pipelineId);
         if (responsibleId !== undefined) patch.responsibleId = responsibleId;
-        if (args.productName) patch.products = products;
+        if (args.productName && companyFlagsForSale.enableInventory) patch.products = products;
 
         if (!Object.keys(patch).length) {
           return JSON.stringify({
@@ -1518,19 +1556,28 @@ export async function executeAiBrainCrmTool(
         const currentUser = await User.findByPk(userId, {
           attributes: ["id", "name", "email", "profile"]
         });
+        const companyFlagsOrg = await getCompanyFeatureFlags(companyId);
         const [totalUsers, totalContacts, totalTicketsOpen, totalLeadSales, totalProducts] = await Promise.all([
           User.count({ where: { companyId } }),
           Contact.count({ where: { companyId } }),
           Ticket.count({ where: { companyId, status: "open" } }),
           LeadSale.count({ where: { companyId } }),
-          Inventory.count({ where: { companyId } })
+          companyFlagsOrg.enableInventory
+            ? Inventory.count({ where: { companyId } })
+            : Promise.resolve(0)
         ]);
         return JSON.stringify({
           success: true,
           data: {
             company: company?.toJSON(),
             currentUser: currentUser?.toJSON(),
-            stats: { totalUsers, totalContacts, totalTicketsOpen, totalLeadSales, totalProducts }
+            stats: {
+              totalUsers,
+              totalContacts,
+              totalTicketsOpen,
+              totalLeadSales,
+              ...(companyFlagsOrg.enableInventory ? { totalProducts } : {})
+            }
           }
         });
       }

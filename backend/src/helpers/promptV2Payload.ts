@@ -8,6 +8,7 @@ import { OPENAI_DEFAULT_CHAT_MODEL } from "../config/openAiDefaults";
 import { isClaudeModelId, normalizeAgentModelId } from "../providers/anthropic/utils/isClaudeModel";
 import { isGeminiModelId } from "../providers/gemini/utils/isGeminiModel";
 import { isGrokModelId } from "../providers/grok/utils/isGrokModel";
+import { isInventoryActionIdentifier } from "./agentFeatureFlags";
 
 export type PromptV2Integration = {
   apiKey: string;
@@ -210,10 +211,22 @@ Fallback: não use "não entendi" ou pedido vago de reformulação sem antes ten
 --- FIM DAS DIRETRIZES ---
 `.trim();
 
+export function buildV2RuntimeDirectivesPt(opts?: { inventoryEnabled?: boolean }): string {
+  const inventoryEnabled = opts?.inventoryEnabled !== false;
+  return V2_RUNTIME_DIRECTIVES_PT.split(/\r?\n/)
+    .filter((line) => inventoryEnabled || !/^\s*-\s*Invent[aá]rio\s*:/i.test(line))
+    .join("\n")
+    .trim();
+}
+
 export function buildV2StructuredPromptText(v2: PromptV2Body, promptId: number | null): string {
   const agent = v2.agent || ({} as PromptV2Agent);
   const name = String(agent.name || "Agente").trim() || "Agente";
   const lines: string[] = [];
+
+  const invEnabled = v2.inventory?.enabled !== false;
+  const faqEnabled = v2.faqEnabled !== false;
+  const knowledgeEnabled = v2.knowledgeEnabled !== false && v2.knowledge?.enabled !== false;
 
   lines.push("## Identificação");
   lines.push(
@@ -237,7 +250,7 @@ export function buildV2StructuredPromptText(v2: PromptV2Body, promptId: number |
   }
 
   const faq = Array.isArray(v2.faq) ? v2.faq : [];
-  if (faq.length) {
+  if (faqEnabled && faq.length) {
     lines.push("## FAQ");
     lines.push(
       faq
@@ -251,28 +264,33 @@ export function buildV2StructuredPromptText(v2: PromptV2Body, promptId: number |
     );
   }
 
-  const kn = v2.knowledge || {};
-  lines.push("## Base de conhecimento (resumo)");
-  lines.push(
-    [
-      kn.manualText ? `Manual:\n${String(kn.manualText).slice(0, 8000)}` : "",
-      Array.isArray(kn.websites) && kn.websites.length
-        ? `Sites:\n${kn.websites.map((w) => `- ${w.url}`).join("\n")}`
-        : "",
-      kn.fileListId ? `fileListId: ${kn.fileListId}` : ""
-    ]
-      .filter(Boolean)
-      .join("\n") || "—"
-  );
+  if (knowledgeEnabled) {
+    const kn = v2.knowledge || {};
+    lines.push("## Base de conhecimento (resumo)");
+    lines.push(
+      [
+        kn.manualText ? `Manual:\n${String(kn.manualText).slice(0, 8000)}` : "",
+        Array.isArray(kn.websites) && kn.websites.length
+          ? `Sites:\n${kn.websites.map((w) => `- ${w.url}`).join("\n")}`
+          : "",
+        kn.fileListId ? `fileListId: ${kn.fileListId}` : ""
+      ]
+        .filter(Boolean)
+        .join("\n") || "—"
+    );
+  }
 
-  const actions = Array.isArray(v2.smartActions) ? v2.smartActions : [];
+  const actionsRaw = Array.isArray(v2.smartActions) ? v2.smartActions : [];
+  const actions = invEnabled
+    ? actionsRaw
+    : actionsRaw.filter((a) => !isInventoryActionIdentifier(a?.slug || a?.type || a?.name));
   if (actions.length) {
     lines.push("## Ações inteligentes");
     lines.push(safeJson(actions, 8000));
   }
 
   const inv = v2.inventory;
-  if (inv && inv.enabled !== false) {
+  if (inv && invEnabled) {
     lines.push("## Inventário do agente");
     lines.push(
       safeJson(
@@ -297,7 +315,8 @@ export function buildV2StructuredPromptText(v2: PromptV2Body, promptId: number |
   if (out.replace(/\s+/g, " ").trim().length < 32) {
     out = `${out}\n\n## Metadados\nagente_v2: ${name}\nseed: ${Date.now()}`;
   }
-  return `${V2_RUNTIME_DIRECTIVES_PT}\n\n${out}`.trim();
+  const directives = buildV2RuntimeDirectivesPt({ inventoryEnabled: invEnabled });
+  return `${directives}\n\n${out}`.trim();
 }
 
 /** Limite defensivo: acima disso o roteiro permanece em um único passo (comportamento anterior). */

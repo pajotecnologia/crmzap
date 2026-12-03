@@ -24,6 +24,10 @@ import {
 } from "./IntentTriggerSemanticOpenAi";
 import { assistantTextImpliesSchedulingOffer } from "../../helpers/assistantScheduleIntent";
 import { assistantTextMatchesActionTriggers } from "../../helpers/assistantCrmActionIntent";
+import {
+  isInventoryActionIdentifier,
+  resolveEffectiveAgentFeaturesForCompany
+} from "../../helpers/agentFeatureFlags";
 
 export type AgentIntentKind =
   | "schedule"
@@ -471,14 +475,21 @@ export async function classifyAgentOutbound(
   }
 
   const resolved = await resolveSmartActionIdsForIntents(merged, prompt, ticket);
-  const filtered = resolved.filter((i) => {
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, ticket.companyId);
+  if (!features.actionsEnabled) {
+    return { intents: [], source: "heuristic" };
+  }
+  const rawFiltered = resolved.filter((i) => {
+    if (!features.inventoryEnabled && (i.kind === "consult_products" || i.kind === "passar_preco")) {
+      return false;
+    }
     if (i.kind === "transfer") return assistantTextImpliesTransferToHuman(response);
     if (i.kind === "schedule") return assistantTextImpliesSchedulingOffer(response);
     return true;
   });
   const enabledOnly = prompt?.id
-    ? await filterIntentsToEnabledSmartActions(filtered, prompt, ticket.companyId)
-    : filtered;
+    ? await filterIntentsToEnabledSmartActions(rawFiltered, prompt, ticket.companyId)
+    : rawFiltered;
   const source: AgentIntentClassification["source"] = semanticUsed ? "llm" : "heuristic";
   return { intents: enabledOnly, source };
 }
@@ -575,10 +586,18 @@ export async function loadEnabledSmartActionsForPrompt(
 ): Promise<PromptSmartAction[]> {
   if (!prompt?.id || !companyId) return [];
   try {
+    const features = await resolveEffectiveAgentFeaturesForCompany(prompt, companyId);
+    if (!features.actionsEnabled) return [];
     const all = await PromptSmartAction.findAll({
       where: { promptId: prompt.id, companyId }
     });
-    return all.filter((a) => (a as any).enabled !== false);
+    return all.filter((a) => {
+      if ((a as any).enabled === false) return false;
+      if (!features.inventoryEnabled && isInventoryActionIdentifier(a.slug || a.type)) {
+        return false;
+      }
+      return true;
+    });
   } catch (e) {
     logger.warn("[IntentTrigger] loadEnabledSmartActions falhou:", e as any);
     return [];

@@ -5,8 +5,6 @@ import { useHistory } from "react-router-dom";
 import { format, parseISO, isValid } from "date-fns";
 // import { SocketContext } from "../../context/Socket/SocketContext";
 
-import useSound from "use-sound";
-
 import Popover from "@material-ui/core/Popover";
 import IconButton from "@material-ui/core/IconButton";
 import List from "@material-ui/core/List";
@@ -26,6 +24,7 @@ import { toast } from "react-toastify";
 import TicketListItem from "../TicketListItemCustom";
 import useTickets from "../../hooks/useTickets";
 import alertSound from "../../assets/sound.mp3";
+import chatNotifySound from "../../assets/chat_notify.mp3";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { i18n } from "../../translate/i18n";
 import toastError from "../../errors/toastError";
@@ -34,6 +33,11 @@ import Favicon from "react-favicon";
 import defaultLogoFavicon from "../../assets/favicon.ico";
 import { TicketsContext } from "../../context/Tickets/TicketsContext";
 import { topbarSvgIconStyle, topbarActionButtonStyle } from "../../constants/topbarIcons";
+import { resolveSocketCompanyId } from "../../services/socket";
+import {
+	playNotificationSound,
+	registerNotificationSound,
+} from "../../utils/playNotificationSound";
 
 const useStyles = makeStyles(theme => ({
 	tabContainer: {
@@ -127,6 +131,20 @@ const DEFAULT_POPOVER_ORIGINS = {
 	transformOrigin: { vertical: "top", horizontal: "right" },
 };
 
+const isAllTicketEnabled = (u) =>
+	u?.allTicket === "enable" || u?.allTicket === "enabled";
+
+export const isAutomatedTicketNotification = (ticket) => {
+	if (!ticket) return false;
+	return Boolean(
+		ticket.isBot === true ||
+		ticket.useIntegration === true ||
+		ticket.flowWebhook === true ||
+		(ticket.integrationId != null && ticket.integrationId !== "") ||
+		["chatbot", "lgpd", "nps"].includes(ticket.status)
+	);
+};
+
 const NotificationsPopOver = ({
 	volume = 1,
 	hideTriggerButton = false,
@@ -140,7 +158,10 @@ const NotificationsPopOver = ({
 
 	const history = useHistory();
 	const { user, socket } = useContext(AuthContext);
-	const { profile, queues } = user;
+	const userRef = useRef(user);
+	userRef.current = user;
+	const volumeRef = useRef(volume);
+	volumeRef.current = volume;
 
 	const ticketIdUrl = +history.location.pathname.split("/")[2];
 	const ticketIdRef = useRef(ticketIdUrl);
@@ -150,6 +171,7 @@ const NotificationsPopOver = ({
 	const [scheduleAlerts, setScheduleAlerts] = useState([]);
 	const [floatingToasts, setFloatingToasts] = useState([]);
 	const floatingTimersRef = useRef({});
+	const recentSoundMsgIdsRef = useRef(new Map());
 	const { get: getSetting } = useCompanySettings();
 	const getSettingRef = useRef(getSetting);
 	getSettingRef.current = getSetting;
@@ -165,10 +187,50 @@ const NotificationsPopOver = ({
 		withUnreadMessages: "true"
 	});
 
-	const [play] = useSound(alertSound, { volume: typeof volume === "number" ? volume : 1 });
-	const soundAlertRef = useRef();
-
 	const historyRef = useRef(history);
+	historyRef.current = history;
+
+	const playTicketSound = useCallback((messageId) => {
+		if (messageId != null) {
+			const key = String(messageId);
+			const now = Date.now();
+			const lastAt = recentSoundMsgIdsRef.current.get(key);
+			if (lastAt && now - lastAt < 5000) {
+				return;
+			}
+			recentSoundMsgIdsRef.current.set(key, now);
+			if (recentSoundMsgIdsRef.current.size > 100) {
+				for (const [k, ts] of recentSoundMsgIdsRef.current.entries()) {
+					if (now - ts >= 5000) recentSoundMsgIdsRef.current.delete(k);
+				}
+			}
+		}
+		playNotificationSound(alertSound, volumeRef.current);
+	}, []);
+
+	const playChatSound = useCallback(() => {
+		playNotificationSound(chatNotifySound, volumeRef.current);
+	}, []);
+
+	const showBrowserNotification = useCallback((title, options, onClick) => {
+		if (
+			typeof window === "undefined" ||
+			typeof window.Notification !== "function" ||
+			window.Notification.permission !== "granted"
+		) {
+			return null;
+		}
+		try {
+			const notification = new window.Notification(title, options);
+			if (typeof onClick === "function") {
+				notification.onclick = onClick;
+			}
+			return notification;
+		} catch {
+			// Chrome Android / WebViews podem lançar TypeError para new Notification()
+			return null;
+		}
+	}, []);
 
 	const badgeCount = notifications.length + scheduleAlerts.length;
 	const unreadTicketsCount = notifications.length;
@@ -243,26 +305,27 @@ const NotificationsPopOver = ({
 			</div>
 		);
 
-		if (!onSchedulesPage && soundAlertRef.current) {
-			soundAlertRef.current();
+		if (!onSchedulesPage) {
+			playTicketSound();
 		}
 
-		if ("Notification" in window && Notification.permission === "granted") {
-			const notification = new Notification(i18n.t("notifications.scheduleAgentToast"), {
+		showBrowserNotification(
+			i18n.t("notifications.scheduleAgentToast"),
+			{
 				body: whenLabel
 					? `${contactLabel} — ${whenLabel}`
 					: contactLabel,
 				tag: `schedule-${schedule.id}`,
 				renotify: true,
-			});
-			notification.onclick = (e) => {
+			},
+			(e) => {
 				e.preventDefault();
 				window.focus();
 				dismissScheduleAlert(schedule.id);
 				historyRef.current.push("/schedules");
-			};
-		}
-	}, [dismissScheduleAlert]);
+			}
+		);
+	}, [dismissScheduleAlert, playTicketSound, showBrowserNotification]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -275,15 +338,19 @@ const NotificationsPopOver = ({
 				);
 				if (cancelled) return;
 
-				if (setting.showNotificationPending === true) {
+				if (setting?.showNotificationPending === true) {
 					setShowNotificationPending(true);
 				}
 
-				if (user.allTicket === "enable") {
+				if (isAllTicketEnabled(user)) {
 					setShowTicketWithoutQueue(true);
+				} else {
+					setShowTicketWithoutQueue(false);
 				}
-				if (user.allowGroup === true) {
+				if (user?.allowGroup === true) {
 					setShowGroupNotification(true);
+				} else {
+					setShowGroupNotification(false);
 				}
 			} catch (err) {
 				if (!cancelled) toastError(err);
@@ -292,17 +359,22 @@ const NotificationsPopOver = ({
 
 		fetchSettings();
 		return () => { cancelled = true; };
-	}, [user.allTicket, user.allowGroup]);
+	}, [user?.allTicket, user?.allowGroup]);
 
 	useEffect(() => {
-		soundAlertRef.current = play;
+		registerNotificationSound(alertSound);
+		registerNotificationSound(chatNotifySound);
 
-		if (!("Notification" in window)) {
+		if (typeof window === "undefined" || typeof window.Notification !== "function") {
 			console.log("This browser doesn't support notifications");
-		} else {
-			Notification.requestPermission();
+		} else if (window.Notification.permission === "default") {
+			try {
+				window.Notification.requestPermission();
+			} catch {
+				// ignore
+			}
 		}
-	}, [play]);
+	}, []);
 
 	useEffect(() => {
 		if (tickets && tickets.length > 0) {
@@ -317,8 +389,11 @@ const NotificationsPopOver = ({
 	}, [ticketIdUrl]);
 
 	useEffect(() => {
-		const companyId = user.companyId;
-		if (user.id && socket && typeof socket.on === "function") {
+		const companyId =
+			resolveSocketCompanyId({
+				user: { companyId: user?.companyId, id: user?.id },
+			}) || user?.companyId;
+		if (user?.id && companyId && socket && typeof socket.on === "function") {
 			const onConnectNotificationsPopover = () => {
 				socket.emit("joinNotification");
 			}
@@ -347,17 +422,53 @@ const NotificationsPopOver = ({
 			};
 
 			const onCompanyAppMessageNotificationsPopover = (data) => {
-				if (
-					data.action === "create" && !data.message.fromMe &&
-					!data.message.read &&
-					(data.ticket?.userId === user?.id || !data.ticket?.userId) &&
-					(user?.queues?.some(queue => (queue.id === data.ticket.queueId)) ||
-						!data.ticket.queueId && showTicketWithoutQueue === true) &&
+				if (!data?.message || !data?.ticket) return;
+				if (data.action !== "create" || data.message.fromMe || data.message.read) return;
+
+				const currentUser = userRef.current || {};
+				const canSeeWithoutQueue =
+					showTicketWithoutQueue === true || isAllTicketEnabled(currentUser);
+				const ticketUserId = data.ticket?.userId;
+				const matchesUser =
+					!ticketUserId || Number(ticketUserId) === Number(currentUser?.id);
+				const ticketQueueId = data.ticket?.queueId;
+				const matchesQueue =
+					(Array.isArray(currentUser?.queues) &&
+						currentUser.queues.some(
+							(queue) => Number(queue.id) === Number(ticketQueueId)
+						)) ||
+					(!ticketQueueId && canSeeWithoutQueue);
+
+				const shouldNotNotificate =
+					(Number(data.message.ticketId) === Number(ticketIdRef.current) &&
+						document.visibilityState === "visible") ||
+					(ticketUserId && Number(ticketUserId) !== Number(currentUser?.id)) ||
+					(data.ticket.isGroup && data.ticket?.whatsapp?.groupAsTicket === "disabled" && showGroupNotification === false);
+
+				const automated = isAutomatedTicketNotification(data.ticket);
+				const unassignedNewArrival =
+					!ticketUserId &&
+					!ticketQueueId &&
+					["pending", "open", "chatbot", "lgpd", "nps"].includes(data.ticket?.status);
+
+				const shouldNotifyVisually =
+					matchesUser &&
+					matchesQueue &&
 					(!["pending", "lgpd", "nps", "group"].includes(data.ticket?.status) ||
 						(data.ticket?.status === "pending" && showNotificationPending === true) ||
-						(data.ticket?.status === "group" && data.ticket?.whatsapp?.groupAsTicket === "enabled" && showGroupNotification === true))
-				) {
-					const shouldBlurMessages = data.ticket.status === "pending" && user.allowSeeMessagesInPendingTickets === "disabled";
+						(data.ticket?.status === "group" && data.ticket?.whatsapp?.groupAsTicket === "enabled" && showGroupNotification === true));
+
+				const shouldNotifyBySound =
+					!shouldNotNotificate &&
+					!(data.ticket.isGroup && !showGroupNotification) &&
+					matchesUser &&
+					(shouldNotifyVisually ||
+						automated ||
+						unassignedNewArrival ||
+						(matchesQueue && data.ticket?.status === "pending"));
+
+				if (shouldNotifyVisually) {
+					const shouldBlurMessages = data.ticket.status === "pending" && currentUser.allowSeeMessagesInPendingTickets === "disabled";
 
 					const ticketToAdd = shouldBlurMessages
 						? {
@@ -376,12 +487,6 @@ const NotificationsPopOver = ({
 						return [ticketToAdd, ...prevState];
 					});
 
-					const shouldNotNotificate =
-						(data.message.ticketId === ticketIdRef.current &&
-							document.visibilityState === "visible") ||
-						(data.ticket.userId && data.ticket.userId !== user?.id) ||
-						(data.ticket.isGroup && data.ticket?.whatsapp?.groupAsTicket === "disabled" && showGroupNotification === false);
-
 					if (shouldNotNotificate === true) return;
 
 					const messageBody = shouldBlurMessages
@@ -395,7 +500,48 @@ const NotificationsPopOver = ({
 							body: messageBody
 						}
 					});
+				} else if (shouldNotifyBySound) {
+					playTicketSound(data.message.id);
 				}
+			};
+
+			const onCompanyChatNotification = (data) => {
+				if (data?.action !== "new-message" || !data?.newMessage) return;
+				const currentUser = userRef.current || {};
+				const isSender =
+					Number(data.newMessage.senderId) === Number(currentUser.id);
+				const isParticipant = Array.isArray(data.chat?.users)
+					? data.chat.users.some(
+						(chatUser) => Number(chatUser.userId) === Number(currentUser.id)
+					)
+					: false;
+				if (isSender || !isParticipant) return;
+
+				const currentPath = historyRef.current?.location?.pathname || "";
+				const viewingThisChat =
+					document.visibilityState === "visible" &&
+					(currentPath === `/chats/${data.newMessage.chatId}` ||
+						(data.chat?.uuid && currentPath === `/chats/${data.chat.uuid}`));
+				if (viewingThisChat) return;
+
+				playChatSound();
+
+				const senderName = data.newMessage?.sender?.name || "";
+				const msgText = data.newMessage?.message || "";
+				showBrowserNotification(
+					`Chat interno nº ${data.newMessage.chatId}`,
+					{
+						body: `${senderName ? `${senderName}: ` : ""}${msgText} - ${format(new Date(), "HH:mm")}`,
+						icon: data.newMessage?.sender?.profileImage,
+						tag: `chat-${data.newMessage.chatId}`,
+						renotify: true,
+					},
+					(e) => {
+						e.preventDefault();
+						window.focus();
+						historyRef.current.push(`/chats/${data.chat?.uuid || data.newMessage.chatId}`);
+					}
+				);
 			};
 
 			const onCompanyScheduleAgentNotification = (data) => {
@@ -407,6 +553,7 @@ const NotificationsPopOver = ({
 			socket.on("connect", onConnectNotificationsPopover);
 			socket.on(`company-${companyId}-ticket`, onCompanyTicketNotificationsPopover);
 			socket.on(`company-${companyId}-appMessage`, onCompanyAppMessageNotificationsPopover);
+			socket.on(`company-${companyId}-chat`, onCompanyChatNotification);
 			socket.on(`company${companyId}-schedule`, onCompanyScheduleAgentNotification);
 
 			return () => {
@@ -414,53 +561,60 @@ const NotificationsPopOver = ({
 					socket.off("connect", onConnectNotificationsPopover);
 					socket.off(`company-${companyId}-ticket`, onCompanyTicketNotificationsPopover);
 					socket.off(`company-${companyId}-appMessage`, onCompanyAppMessageNotificationsPopover);
+					socket.off(`company-${companyId}-chat`, onCompanyChatNotification);
 					socket.off(`company${companyId}-schedule`, onCompanyScheduleAgentNotification);
 				}
 			};
 		}
 		return undefined;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [user?.id, user?.companyId, showTicketWithoutQueue, socket, showNotificationPending, showGroupNotification, pushScheduleAlert]);
+	}, [user?.id, user?.companyId, showTicketWithoutQueue, socket, showNotificationPending, showGroupNotification, pushScheduleAlert, playChatSound, showBrowserNotification]);
 
 	const handleNotifications = data => {
-		const { message, contact, ticket } = data;
+		const { message, contact: rawContact, ticket } = data || {};
+		const contact = rawContact || ticket?.contact || {};
+		const messageBody = message?.body ?? ticket?.lastMessage ?? "";
 
 		pushFloatingToast({
 			...ticket,
-			lastMessage: message?.body ?? ticket?.lastMessage,
-			contact: contact || ticket?.contact,
+			lastMessage: messageBody,
+			contact,
 		});
+
+		// Toca o som antes de criar Notification nativa para não ser bloqueado caso
+		// window.Notification não exista ou falhe (ex.: HTTP, WebView ou Chrome Android).
+		playTicketSound(message?.id);
 
 		const options = {
-			body: `${message.body} - ${format(new Date(), "HH:mm")}`,
-			icon: contact.urlPicture || contact.profilePicUrl,
-			tag: ticket.id,
+			body: `${messageBody} - ${format(new Date(), "HH:mm")}`,
+			icon: contact?.urlPicture || contact?.profilePicUrl,
+			tag: ticket?.id,
 			renotify: true,
 		};
-		const notification = new Notification(
-			`${i18n.t("tickets.notification.message")} ${contact.name}`,
-			options
+		const notification = showBrowserNotification(
+			`${i18n.t("tickets.notification.message")} ${contact?.name || ""}`.trim(),
+			options,
+			e => {
+				e.preventDefault();
+				window.focus();
+				setTabOpen(ticket.status);
+				historyRef.current.push(`/tickets/${ticket.uuid}`);
+			}
 		);
 
-		notification.onclick = e => {
-			e.preventDefault();
-			window.focus();
-			setTabOpen(ticket.status)
-			historyRef.current.push(`/tickets/${ticket.uuid}`);
-		};
-
-		setDesktopNotifications(prevState => {
-			const notfiticationIndex = prevState.findIndex(
-				n => n.tag === notification.tag
-			);
-			if (notfiticationIndex !== -1) {
-				const next = [...prevState];
-				next[notfiticationIndex] = notification;
-				return next;
-			}
-			return [notification, ...prevState];
-		});
-		soundAlertRef.current();
+		if (notification) {
+			setDesktopNotifications(prevState => {
+				const notfiticationIndex = prevState.findIndex(
+					n => n.tag === notification.tag
+				);
+				if (notfiticationIndex !== -1) {
+					const next = [...prevState];
+					next[notfiticationIndex] = notification;
+					return next;
+				}
+				return [notification, ...prevState];
+			});
+		}
 	};
 
 	const handleClick = () => {

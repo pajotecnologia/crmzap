@@ -144,6 +144,23 @@ describe("oficialAgentParitySteps (paridade Baileys)", () => {
         })
       );
     });
+
+    it("ignores completely when inventory is disabled", async () => {
+      (tryHandleInventoryProductInbound as jest.Mock).mockResolvedValue({
+        handled: false,
+        reply: "",
+        reason: "inventory_disabled"
+      });
+      const ctx = {
+        ...baseCtx(),
+        prompt: { id: 3, name: "Agente", cerebro: { guimoV2Inventory: { enabled: false } } }
+      };
+      const early = await tryOficialInventoryEarly(ctx as any);
+      const late = await tryOficialInventoryLate(ctx as any);
+      expect(early).toEqual({ handled: false, replied: false });
+      expect(late).toEqual({ handled: false, replied: false });
+      expect(deliverWhatsAppOficialAgentReply).not.toHaveBeenCalled();
+    });
   });
 
   describe("tryOficialScheduleMeeting", () => {

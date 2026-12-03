@@ -78,10 +78,12 @@ import FilesPage from "../pages/FilesPage/";
 import EmailPage from "../pages/EmailPage/";
 import WhatsappDashboard from "../pages/WhatsappDashboard/";
 import LeadsConvertidos from "../pages/LeadsConvertidos/";
+import useCompanyFeatureFlags from "../hooks/useCompanyFeatureFlags";
 
 const RoutesContent = () => {
   const [showCampaigns, setShowCampaigns] = useState(false);
   const { user } = useContext(AuthContext);
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
 
   useEffect(() => {
     const cshow = localStorage.getItem("cshow");
@@ -367,7 +369,9 @@ const RoutesContent = () => {
                 <Route exact path="/leads-convertidos" component={LeadsConvertidos} isPrivate title="Leads Convertidos" />
                 <Route exact path="/projects" component={Projects} isPrivate title="Projetos" />
                 <Route exact path="/leads-sales" component={LeadsSales} isPrivate title="Leads e Vendas" />
-                <Route exact path="/inventory" component={Inventory} isPrivate title="Inventários" />
+                {companyFeatures.enableInventory !== false && (
+                  <Route exact path="/inventory" component={Inventory} isPrivate title="Inventários" />
+                )}
                 <Route exact path="/arquivos" component={FilesPage} isPrivate title="Arquivos" />
                 <Route exact path="/email" component={EmailPage} isPrivate title="Email" />
 

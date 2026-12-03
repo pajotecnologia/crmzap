@@ -121,7 +121,7 @@ export function buildMoreSections(perms, t) {
       items: [
         { to: "/leads-sales", label: t("Leads e Vendas"), icon: CircleDollarSign },
         { to: "/leads-convertidos", label: t("Empresas"), icon: Building2 },
-        { to: "/inventory", label: t("Inventário"), icon: Package },
+        perms.showInventory !== false && { to: "/inventory", label: t("Inventário"), icon: Package },
       ],
     },
     {

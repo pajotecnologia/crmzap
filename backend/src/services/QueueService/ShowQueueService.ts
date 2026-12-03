@@ -2,6 +2,7 @@ import AppError from "../../errors/AppError";
 import Chatbot from "../../models/Chatbot";
 import Queue from "../../models/Queue";
 import User from "../../models/User";
+import Prompt from "../../models/Prompt";
 
 const ShowQueueService = async (
   queueId: number | string,
@@ -21,6 +22,12 @@ const ShowQueueService = async (
           as: "user"
         },
       ]
+    },
+    {
+      model: Prompt,
+      as: "followUpPrompt",
+      attributes: ["id", "name", "model"],
+      required: false
     }
   ],
     order: [

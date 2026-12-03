@@ -24,6 +24,7 @@ import NotesIcon from "@material-ui/icons/Notes";
 import leadsSalesService from "../../services/leadsSalesService";
 import leadPipelinesService from "../../services/leadPipelinesService";
 import inventoryService from "../../services/inventoryService";
+import useCompanyFeatureFlags from "../../hooks/useCompanyFeatureFlags";
 import toastError from "../../errors/toastError";
 import { toast } from "react-toastify";
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -174,6 +175,14 @@ const ContactKanbanSalesPanel = ({ contact, ticket }) => {
   const [inventoryItems, setInventoryItems] = useState([]);
   const [pipelineId, setPipelineId] = useState("");
   const [openSection, setOpenSection] = useState("personal");
+  const { flags: companyFeatures } = useCompanyFeatureFlags();
+  const visibleSections = useMemo(
+    () =>
+      companyFeatures.enableInventory !== false
+        ? SECTIONS
+        : SECTIONS.filter((s) => s.id !== "inventory"),
+    [companyFeatures.enableInventory]
+  );
   const [form, setForm] = useState(() => emptyForm(contact));
 
   const contactId = contact?.id;
@@ -249,7 +258,9 @@ const ContactKanbanSalesPanel = ({ contact, ticket }) => {
       const [pipes, leadsRes, invData] = await Promise.all([
         leadPipelinesService.list(),
         leadsSalesService.list({ contactId, limit: 1 }),
-        inventoryService.list({ searchParam: "", pageNumber: 1 }).catch(() => ({}))
+        companyFeatures.enableInventory !== false
+          ? inventoryService.list({ searchParam: "", pageNumber: 1 }).catch(() => ({}))
+          : Promise.resolve({})
       ]);
       const pipeList = Array.isArray(pipes)
         ? pipes
@@ -542,7 +553,7 @@ const ContactKanbanSalesPanel = ({ contact, ticket }) => {
             </Typography>
           )}
 
-          {SECTIONS.map(({ id, label, Icon }) => (
+          {visibleSections.map(({ id, label, Icon }) => (
             <React.Fragment key={id}>
               <button
                 type="button"

@@ -137,6 +137,34 @@ class Queue extends Model<Queue> {
   @Column
   tipoIntegracao: string;
 
+  @Default(false)
+  @Column
+  followUpEnabled: boolean;
+
+  @AllowNull(true)
+  @ForeignKey(() => Prompt)
+  @Column
+  followUpPromptId: number | null;
+
+  @BelongsTo(() => Prompt, { foreignKey: "followUpPromptId", as: "followUpPrompt" })
+  followUpPrompt: Prompt | null;
+
+  @Default("after_hours")
+  @Column
+  followUpTriggerMode: string;
+
+  @Default(24)
+  @Column(DataType.FLOAT)
+  followUpDelayHours: number;
+
+  @Default(1)
+  @Column
+  followUpMaxAttempts: number;
+
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  followUpInstructions: string | null;
+
   @HasMany(() => Prompt, {
     onUpdate: "SET NULL",
     onDelete: "SET NULL",

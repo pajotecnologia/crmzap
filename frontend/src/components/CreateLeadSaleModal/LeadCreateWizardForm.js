@@ -145,6 +145,7 @@ export default function LeadCreateWizardForm(props) {
     currency,
     setCurrency,
     inventoryItems,
+    inventoryEnabled = true,
     originChannel,
     setOriginChannel,
     pipelines,
@@ -544,37 +545,39 @@ export default function LeadCreateWizardForm(props) {
       >
         <div className={classes.productBlockHero}>
         <Grid container spacing={gridSpacing} className={formGridClass}>
-          <Grid item xs={12} sm={8} className={cellCls}>
-            <div className={classes.inputLabel}>Produtos</div>
-            <div className={classes.anchorFieldWrap} data-product-anchor>
-            <TextField
-              variant="outlined"
-              size="small"
-              fullWidth
-              placeholder="Selecionar produtos do inventário"
-              value={productPickerLabel}
-              onClick={openProductPicker}
-              InputProps={{
-                readOnly: true,
-                classes: inputPropsBase.classes,
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      size="small"
-                      type="button"
-                      className={classes.brandAddBtn}
-                      style={{ backgroundColor: brandColor }}
-                      onClick={openProductPicker}
-                      aria-label="Adicionar produto"
-                    >
-                      <AddIcon fontSize="small" htmlColor="#fff" />
-                    </IconButton>
-                  </InputAdornment>
-                )
-              }}
-            />
-            </div>
-          </Grid>
+          {inventoryEnabled && (
+            <Grid item xs={12} sm={8} className={cellCls}>
+              <div className={classes.inputLabel}>Produtos</div>
+              <div className={classes.anchorFieldWrap} data-product-anchor>
+              <TextField
+                variant="outlined"
+                size="small"
+                fullWidth
+                placeholder="Selecionar produtos do inventário"
+                value={productPickerLabel}
+                onClick={openProductPicker}
+                InputProps={{
+                  readOnly: true,
+                  classes: inputPropsBase.classes,
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        type="button"
+                        className={classes.brandAddBtn}
+                        style={{ backgroundColor: brandColor }}
+                        onClick={openProductPicker}
+                        aria-label="Adicionar produto"
+                      >
+                        <AddIcon fontSize="small" htmlColor="#fff" />
+                      </IconButton>
+                    </InputAdornment>
+                  )
+                }}
+              />
+              </div>
+            </Grid>
+          )}
           <Grid item xs={12} sm={4} className={cellCls}>
             <div className={classes.inputLabel}>Moeda</div>
             <FormControl variant="outlined" fullWidth size="small">
