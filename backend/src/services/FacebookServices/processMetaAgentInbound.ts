@@ -4,11 +4,16 @@ import Whatsapp from "../../models/Whatsapp";
 import ShowWhatsAppService from "../WhatsappService/ShowWhatsAppService";
 import ShowPromptService from "../PromptServices/ShowPromptService";
 import {
-  resolveConnectionAgentFromWhatsapp,
-  whatsappHasConnectionAgent,
   isSyntheticAnthropicPromptId
 } from "../../providers/anthropic/services/resolveConnectionAgent";
-import { isHumanAttendantTicket } from "../../helpers/ticketHumanAccept";
+import {
+  resolveEffectiveAgentForTicket,
+  whatsappOrFollowUpQueueHasAgent
+} from "../QueueService/QueueFollowUpService";
+import {
+  isHumanAttendantTicket,
+  isTicketTransferredToHuman
+} from "../../helpers/ticketHumanAccept";
 import { onAgentUserInboundText } from "../AgentProactiveServices/onUserInboundAgent";
 import { syncTicketConnectionAiContext } from "../../helpers/syncTicketConnectionAiContext";
 import { updateAgentConversationalMemory } from "../../helpers/agentConversationalMemory";
@@ -333,9 +338,9 @@ export async function processMetaAgentInbound(params: {
     logger.info(`[META-AGENT] skip disableBot contact=${contact.id}`);
     return false;
   }
-  if (isHumanAttendantTicket(ticket)) {
+  if (isHumanAttendantTicket(ticket) || isTicketTransferredToHuman(ticket)) {
     logger.info(
-      `[META-AGENT] skip humano ticket=${ticket.id} userId=${ticket.userId}`
+      `[META-AGENT] skip humano/transferido ticket=${ticket.id} userId=${ticket.userId}`
     );
     return false;
   }
@@ -367,9 +372,9 @@ export async function processMetaAgentInbound(params: {
       (await Whatsapp.findByPk(params.connection.id)) || params.connection;
   }
 
-  if (!whatsappHasConnectionAgent(whatsappConn)) {
+  if (!(await whatsappOrFollowUpQueueHasAgent(whatsappConn, ticket))) {
     logger.info(
-      `[META-AGENT] conexão sem agente whatsappId=${whatsappConn.id}`
+      `[META-AGENT] conexão/fila sem agente whatsappId=${whatsappConn.id}`
     );
     return false;
   }
@@ -377,7 +382,8 @@ export async function processMetaAgentInbound(params: {
   let prompt: any;
   let llmProvider = "openai";
   try {
-    const resolved = await resolveConnectionAgentFromWhatsapp(
+    const { resolved } = await resolveEffectiveAgentForTicket(
+      ticket,
       whatsappConn,
       ticket.companyId
     );
@@ -626,6 +632,24 @@ export async function processMetaAgentInbound(params: {
       logger.info(
         `[META-AGENT] enviado ticket=${ticket.id} bubbles=${n} channel=${channel}`
       );
+      if (replied) {
+        try {
+          const { maybeExecuteImmediateAgentTransferFromReply } = await import(
+            "../PromptServices/PromptSmartActionExecutorService"
+          );
+          await maybeExecuteImmediateAgentTransferFromReply({
+            prompt,
+            ticket,
+            contact,
+            reply
+          });
+        } catch (xferErr) {
+          logger.warn(
+            `[META-AGENT] transferência imediata pós-resposta falhou ticket=${ticket.id}:`,
+            xferErr as any
+          );
+        }
+      }
     }
 
     await markAgentProcessingFinished({

@@ -6,7 +6,11 @@ import Ticket from "../../models/Ticket";
 import ShowTicketService from "./ShowTicketService";
 import { isNil } from "lodash";
 import { getIO } from "../../libs/socket";
-import { isHumanAttendantTicket } from "../../helpers/ticketHumanAccept";
+import {
+  clearHumanTransferTicketDataWebhook,
+  isHumanAttendantTicket,
+  isTicketTransferredToHuman
+} from "../../helpers/ticketHumanAccept";
 import Whatsapp from "../../models/Whatsapp";
 import CreateLogTicketService from "./CreateLogTicketService";
 import AppError from "../../errors/AppError";
@@ -15,6 +19,7 @@ import ShowContactService from "../ContactServices/ShowContactService";
 import logger from "../../utils/logger";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
 import { whatsappHasConnectionAgent } from "../../providers/anthropic/services/resolveConnectionAgent";
+import { whatsappOrFollowUpQueueHasAgent } from "../QueueService/QueueFollowUpService";
 import { runWithTicketLock } from "../../helpers/metaTicketLock";
 import cacheLayer from "../../libs/cache";
 
@@ -141,8 +146,21 @@ const FindOrCreateTicketService = async (
 
       const connectionLevelAi = whatsappHasConnectionAgent(whatsapp);
 
-      // Após Aceitar (humano com isBot=false), não reativar IA na próxima mensagem do cliente.
-      if (isHumanAttendantTicket(ticket)) {
+      const isReopeningClosed =
+        !["open", "pending", "chatbot", "nps"].includes(ticket.status) &&
+        !(
+          ticket.status === "group" ||
+          ticket.isGroup === true ||
+          (groupContact !== undefined && groupContact !== null)
+        );
+      const transferredHumanLock = !isReopeningClosed && isTicketTransferredToHuman(ticket);
+      const queueOrConnectionAi =
+        !isHumanAttendantTicket(ticket) &&
+        !transferredHumanLock &&
+        (connectionLevelAi || (await whatsappOrFollowUpQueueHasAgent(whatsapp, ticket)));
+
+      // Após Aceitar (humano com isBot=false) ou transferência para humano, não reativar IA na próxima mensagem do cliente.
+      if (isHumanAttendantTicket(ticket) || transferredHumanLock) {
         updateData.isBot = false;
         if (ticket.useIntegration) {
           updateData.useIntegration = false;
@@ -151,11 +169,11 @@ const FindOrCreateTicketService = async (
       } else if (
         aiIntegrationActive ||
         (isAIWebhook && dataWebhook?.mode === "permanent") ||
-        connectionLevelAi
+        queueOrConnectionAi
       ) {
         // Não forçar isBot=false quando a conversa está com IA ativa (todas as mensagens seguintes).
         updateData.isBot = true;
-        if (connectionLevelAi) {
+        if (queueOrConnectionAi) {
           updateData.useIntegration = true;
         }
         if (dataWebhook?.mode === "permanent") {
@@ -163,6 +181,10 @@ const FindOrCreateTicketService = async (
         }
       } else {
         updateData.isBot = false;
+      }
+
+      if (isReopeningClosed && isTicketTransferredToHuman(ticket)) {
+        updateData.dataWebhook = clearHumanTransferTicketDataWebhook(ticket.dataWebhook);
       }
 
       if (!["open", "pending", "chatbot", "nps"].includes(ticket.status)) {

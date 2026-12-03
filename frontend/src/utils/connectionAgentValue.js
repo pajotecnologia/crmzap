@@ -9,15 +9,63 @@ export function toConnectionAgentValue(agent) {
   return "__none__";
 }
 
+export function inferAgentProviderFromModel(model) {
+  const m = String(model || "").trim().toLowerCase();
+  if (!m) return "openai";
+  if (m.includes("claude")) return "anthropic";
+  if (m.includes("gemini")) return "gemini";
+  if (m.includes("grok")) return "grok";
+  return "openai";
+}
+
+export function mergeConnectionAgentOptions(connectionAgents = [], prompts = []) {
+  const byValue = new Map();
+
+  for (const agent of Array.isArray(connectionAgents) ? connectionAgents : []) {
+    if (!agent) continue;
+    const val = toConnectionAgentValue(agent);
+    if (!val || val === "__none__") continue;
+    byValue.set(val, {
+      ...agent,
+      connectionValue: val,
+      provider: agent.provider || inferAgentProviderFromModel(agent.model)
+    });
+  }
+
+  for (const p of Array.isArray(prompts) ? prompts : []) {
+    if (!p) continue;
+    const id = p.id != null ? p.id : p.promptId;
+    if (id == null) continue;
+    const val = p.connectionValue || `prompt:${id}`;
+    if (!byValue.has(val)) {
+      byValue.set(val, {
+        ...p,
+        id,
+        connectionValue: val,
+        provider: p.provider || inferAgentProviderFromModel(p.model)
+      });
+    }
+  }
+
+  return Array.from(byValue.values()).sort((a, b) =>
+    String(a?.name || "").localeCompare(String(b?.name || ""), "pt-BR", {
+      sensitivity: "base"
+    })
+  );
+}
+
 export function connectionAgentLabel(agent) {
   if (!agent) return "";
   const model = agent.model ? ` · ${agent.model}` : "";
+  const provider = agent.provider || inferAgentProviderFromModel(agent.model);
   const badge =
-    agent.provider === "anthropic"
+    provider === "anthropic"
       ? "Claude"
-      : agent.provider === "gemini"
+      : provider === "gemini"
         ? "Gemini"
-        : "OpenAI";
+        : provider === "grok"
+          ? "Grok"
+          : "OpenAI";
   return `${agent.name} (${badge}${model})`;
 }
 

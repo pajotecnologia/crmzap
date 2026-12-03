@@ -40,6 +40,10 @@ import QueueSelect from "../QueueSelect";
 import ConnectionQueuePreview from "../ConnectionQueuePreview";
 import QueueOrderList from "../QueueOrderList";
 import ConnectionHelpDialog from "../ConnectionHelpDialog";
+import {
+  connectionAgentLabel,
+  mergeConnectionAgentOptions,
+} from "../../utils/connectionAgentValue";
 import InputAdornment from "@material-ui/core/InputAdornment";
 import ColorPicker from "../ColorPicker";
 
@@ -949,14 +953,7 @@ export const WizardStep2 = ({
   prompts,
   connectionAgents = [],
 }) => {
-  const agentOptions =
-    connectionAgents.length > 0
-      ? connectionAgents
-      : (prompts || []).map((p) => ({
-          ...p,
-          connectionValue: `prompt:${p.id}`,
-          provider: "openai",
-        }));
+  const agentOptions = mergeConnectionAgentOptions(connectionAgents, prompts);
   const ws = useWizardStyles();
   const queuesEnabled = Boolean(values.queuesEnabled);
   const selectedQueues = selectedQueueIds
@@ -1268,7 +1265,7 @@ export const WizardStep2 = ({
                 key={p.connectionValue || `prompt:${p.id}`}
                 value={p.connectionValue || `prompt:${p.id}`}
               >
-                {p.name}
+                {connectionAgentLabel(p) || p.name}
               </MenuItem>
             ))}
           </Select>

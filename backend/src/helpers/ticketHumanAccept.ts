@@ -6,6 +6,76 @@ export function isHumanAttendantTicket(ticket: Pick<Ticket, "userId" | "isBot">)
   return uid > 0 && ticket.isBot === false;
 }
 
+export interface HumanTransferHandoffMeta {
+  transferredAt: string;
+  queueId: number | null;
+  userId: number | null;
+}
+
+function normalizeTicketWebhookObject(raw: unknown): Record<string, any> {
+  if (!raw) return {};
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? { ...parsed } : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === "object" ? { ...(raw as Record<string, any>) } : {};
+}
+
+/**
+ * Grava marca durável de transferência do agente para fila/atendente humano em dataWebhook,
+ * preservando apenas o estado seguro para impedir que a IA reassuma o ticket nas próximas mensagens.
+ */
+export function buildHumanTransferTicketDataWebhook(
+  currentDataWebhook: unknown,
+  meta: { queueId?: number | null; userId?: number | null }
+): Record<string, any> {
+  const prev = normalizeTicketWebhookObject(currentDataWebhook);
+  const qid =
+    meta.queueId != null && Number.isFinite(Number(meta.queueId)) && Number(meta.queueId) > 0
+      ? Number(meta.queueId)
+      : null;
+  const uid =
+    meta.userId != null && Number.isFinite(Number(meta.userId)) && Number(meta.userId) > 0
+      ? Number(meta.userId)
+      : null;
+  const agentState =
+    prev.agentState && typeof prev.agentState === "object" ? { ...prev.agentState } : {};
+  delete agentState.pendingIntents;
+  return {
+    ...(Object.keys(agentState).length ? { agentState } : {}),
+    humanTransferHandoff: {
+      transferredAt: new Date().toISOString(),
+      queueId: qid,
+      userId: uid
+    } satisfies HumanTransferHandoffMeta
+  };
+}
+
+/** Remove a trava de transferência humana (ex.: quando um ticket fechado é reaberto). */
+export function clearHumanTransferTicketDataWebhook(
+  currentDataWebhook: unknown
+): Record<string, any> | null {
+  const prev = normalizeTicketWebhookObject(currentDataWebhook);
+  if (!Object.prototype.hasOwnProperty.call(prev, "humanTransferHandoff")) {
+    return Object.keys(prev).length ? prev : null;
+  }
+  delete prev.humanTransferHandoff;
+  return Object.keys(prev).length ? prev : null;
+}
+
+/** Retorna true quando o ticket foi transferido pela IA para atendimento humano e ainda aguarda/está com humano. */
+export function isTicketTransferredToHuman(
+  ticket: Pick<Ticket, "dataWebhook"> | { dataWebhook?: unknown } | null | undefined
+): boolean {
+  if (!ticket) return false;
+  const dw = normalizeTicketWebhookObject((ticket as any).dataWebhook);
+  return Boolean(dw.humanTransferHandoff && typeof dw.humanTransferHandoff === "object");
+}
+
 /**
  * Aceite manual (botão Aceitar): pending → open/group com atendente.
  * Também cobre payload explícito com isBot=false do frontend.

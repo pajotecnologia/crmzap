@@ -761,6 +761,18 @@ const UpdateTicketService = async ({
           userId,
           status
         };
+        if (isBot !== undefined) {
+          closeOnTransferUpdate.isBot = isBot;
+        }
+        if (useIntegration !== undefined) {
+          closeOnTransferUpdate.useIntegration = useIntegration;
+        }
+        if (integrationId !== undefined) {
+          closeOnTransferUpdate.integrationId = integrationId;
+        }
+        if (Object.prototype.hasOwnProperty.call(ticketData, "dataWebhook")) {
+          closeOnTransferUpdate.dataWebhook = ticketDataWebhookPatch;
+        }
         if (resolvedTransferWhatsappId) {
           closeOnTransferUpdate.whatsappId = resolvedTransferWhatsappId;
         }

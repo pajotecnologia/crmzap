@@ -1885,6 +1885,27 @@ export async function runAgentOrchestrator(
     }
   }
 
+  if (
+    decision.decision.type === "handoff" &&
+    !decision.decision.actionSlug &&
+    features.actionsEnabled
+  ) {
+    const transferTool = actions.find(
+      (a) =>
+        String(a.type || "").toLowerCase() === "transferir" ||
+        /transfer/.test(String(a.slug || "").toLowerCase())
+    );
+    if (transferTool?.slug) {
+      decision = {
+        ...decision,
+        decision: {
+          ...decision.decision,
+          actionSlug: transferTool.slug
+        }
+      };
+    }
+  }
+
   const wantsActionForced =
     features.actionsEnabled &&
     (decision.decision.type === "execute_action" ||
@@ -1923,30 +1944,12 @@ export async function runAgentOrchestrator(
     if (isTransferAction) {
       const userOk = userRequestsHumanTransfer(params.userText);
       const agentOk = assistantTextImpliesTransferToHuman(decision.reply || "");
-      if (!userOk && !agentOk) {
-        logger.info(
-          `[AGENT-ORCH] transferência bloqueada ticket=${params.ticket.id} — sem declaração na resposta nem pedido do cliente`
-        );
-        const reply = applyAgentOrchestratorGuardrails(
-          decision.reply ||
-            "Posso encaminhar para um atendente humano quando você quiser. Deseja que eu faça a transferência agora?",
-          {
-            lastAssistantText: lastAssistantText(recentMessages),
-            missingData: decision.understanding.missingData,
-            actionConfirmed: false
-          }
-        );
-        await persistSemanticState(params.ticket, params.prompt, decision, {
-          userText: params.userText,
-          usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText,
-          reply
-        });
-        return { handled: true, reply, decision };
-      }
       actionVariables = {
         ...actionVariables,
+        lastUserMessage: params.userText,
+        customerReply: params.userText,
         userRequestedTransfer: userOk,
-        assistantDeclaredTransfer: agentOk,
+        assistantDeclaredTransfer: agentOk || decision.decision.type === "handoff",
         transferAuthorized: true
       };
     }

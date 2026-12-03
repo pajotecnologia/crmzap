@@ -2002,19 +2002,34 @@ export default function AgentEditorPage() {
           >
           <Box minWidth={0}>
             {tab === TAB_INTEGRATION && (
-              <AgentIntegrationSection
-                model={v2.integration.model}
-                responderGrupo={Boolean(v2.integration.responderGrupo)}
-                onModelChange={updateModelWithProviderGuard}
-                onResponderGrupoChange={(checked) => updateIntegration({ responderGrupo: checked })}
-                provider="auto"
-                showColorPicker
-                agentColor={v2.agent.agentColor}
-                onAgentColorChange={(color) => updateAgent({ agentColor: color })}
-                queueId={v2.integration.queueId}
-                queues={queues}
-                onQueueChange={(id) => updateIntegration({ queueId: id })}
-              />
+              <>
+                <Paper className={classes.settingsCard} elevation={0} style={{ marginBottom: 12 }}>
+                  <TextField
+                    fullWidth
+                    label="Nome do agente"
+                    value={v2.agent.name}
+                    onChange={(e) => updateAgent({ name: e.target.value })}
+                    margin="dense"
+                    variant="outlined"
+                    size="small"
+                    placeholder="Ex.: Atendente Comercial"
+                    className={clsx(classes.notionField, classes.dialogFormField)}
+                  />
+                </Paper>
+                <AgentIntegrationSection
+                  model={v2.integration.model}
+                  responderGrupo={Boolean(v2.integration.responderGrupo)}
+                  onModelChange={updateModelWithProviderGuard}
+                  onResponderGrupoChange={(checked) => updateIntegration({ responderGrupo: checked })}
+                  provider="auto"
+                  showColorPicker
+                  agentColor={v2.agent.agentColor}
+                  onAgentColorChange={(color) => updateAgent({ agentColor: color })}
+                  queueId={v2.integration.queueId}
+                  queues={queues}
+                  onQueueChange={(id) => updateIntegration({ queueId: id })}
+                />
+              </>
             )}
 
             {tab === TAB_RULES && (

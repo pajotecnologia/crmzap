@@ -1,18 +1,26 @@
 import Ticket from "../../models/Ticket";
 import { getIO } from "../../libs/socket";
 import ShowTicketService from "./ShowTicketService";
+import { isTicketTransferredToHuman } from "../../helpers/ticketHumanAccept";
 
 /**
  * Após o agente de IA enviar mensagem ao cliente, o ticket deve aparecer em "Atendendo"
  * (status open + isBot), não permanecer em "Aguardando".
+ * Não sobrescreve tickets já transferidos para humano/fila de espera (isBot=false, useIntegration=false).
  */
 const NON_REOPEN_STATUSES = new Set(["closed", "nps"]);
 
 export async function markTicketUnderAgentAttendance(ticket: Ticket): Promise<void> {
   const fresh = await Ticket.findByPk(ticket.id, {
-    attributes: ["id", "companyId", "status", "userId", "isBot", "useIntegration"]
+    attributes: ["id", "companyId", "status", "userId", "isBot", "useIntegration", "dataWebhook"]
   });
   if (!fresh || NON_REOPEN_STATUSES.has(String(fresh.status))) {
+    return;
+  }
+  if (
+    isTicketTransferredToHuman(fresh) ||
+    (fresh.isBot === false && fresh.useIntegration === false)
+  ) {
     return;
   }
 

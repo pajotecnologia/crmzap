@@ -10,7 +10,10 @@ import {
   resolveEffectiveAgentForTicket,
   whatsappOrFollowUpQueueHasAgent
 } from "../QueueService/QueueFollowUpService";
-import { isHumanAttendantTicket } from "../../helpers/ticketHumanAccept";
+import {
+  isHumanAttendantTicket,
+  isTicketTransferredToHuman
+} from "../../helpers/ticketHumanAccept";
 import { onAgentUserInboundText } from "../AgentProactiveServices/onUserInboundAgent";
 import { syncTicketConnectionAiContext } from "../../helpers/syncTicketConnectionAiContext";
 import { updateAgentConversationalMemory } from "../../helpers/agentConversationalMemory";
@@ -862,9 +865,9 @@ export async function processWhatsAppOficialAgentInbound(params: {
     logger.info(`[WA-OFICIAL-AGENT] skip disableBot contact=${contact.id}`);
     return false;
   }
-  if (isHumanAttendantTicket(ticket)) {
+  if (isHumanAttendantTicket(ticket) || isTicketTransferredToHuman(ticket)) {
     logger.info(
-      `[WA-OFICIAL-AGENT] skip humano ticket=${ticket.id} userId=${ticket.userId}`
+      `[WA-OFICIAL-AGENT] skip humano/transferido ticket=${ticket.id} userId=${ticket.userId}`
     );
     return false;
   }
@@ -1314,6 +1317,24 @@ export async function processWhatsAppOficialAgentInbound(params: {
       logger.info(
         `[WA-OFICIAL-AGENT] enviado ticket=${ticket.id} bubbles=${n} replied=${replied}`
       );
+      if (replied) {
+        try {
+          const { maybeExecuteImmediateAgentTransferFromReply } = await import(
+            "../PromptServices/PromptSmartActionExecutorService"
+          );
+          await maybeExecuteImmediateAgentTransferFromReply({
+            prompt,
+            ticket,
+            contact,
+            reply
+          });
+        } catch (xferErr) {
+          logger.warn(
+            `[WA-OFICIAL-AGENT] transferência imediata pós-resposta falhou ticket=${ticket.id}:`,
+            xferErr as any
+          );
+        }
+      }
     }
 
     if (geminiImages.length) {

@@ -1,7 +1,12 @@
 import OpenAI from "openai";
 import { Op } from "sequelize";
 import Queue from "../../models/Queue";
+import Prompt from "../../models/Prompt";
 import Ticket from "../../models/Ticket";
+import {
+  isHumanAttendantTicket,
+  isTicketTransferredToHuman
+} from "../../helpers/ticketHumanAccept";
 import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import Whatsapp from "../../models/Whatsapp";
@@ -64,15 +69,55 @@ export async function isTicketInFollowUpQueue(
   return Boolean(queue);
 }
 
+/**
+ * Busca um agente (/prompts) vinculado diretamente à fila do ticket (`Prompt.queueId`),
+ * permitindo que o agente atenda apenas tickets dessa fila mesmo sem estar configurado na conexão.
+ */
+export async function getPromptAssignedToQueueForTicket(
+  ticket: Pick<Ticket, "queueId" | "companyId"> | null | undefined
+): Promise<Prompt | null> {
+  if (!ticket || !ticket.queueId || Number(ticket.queueId) <= 0) return null;
+  const where: Record<string, any> = {
+    queueId: Number(ticket.queueId)
+  };
+  if (ticket.companyId) {
+    where.companyId = Number(ticket.companyId);
+  }
+  return Prompt.findOne({
+    where,
+    attributes: ["id", "name", "queueId", "companyId"],
+    order: [["id", "ASC"]]
+  });
+}
+
+/** Retorna true quando a fila do ticket possui agente via Follow-up OU via vínculo direto `Prompt.queueId`. */
+export async function isTicketInQueueWithAgent(
+  ticket: Pick<Ticket, "queueId" | "companyId"> | null | undefined
+): Promise<boolean> {
+  if (!ticket || !ticket.queueId || Number(ticket.queueId) <= 0) return false;
+  if (await isTicketInFollowUpQueue(ticket)) return true;
+  const queuePrompt = await getPromptAssignedToQueueForTicket(ticket);
+  return Boolean(queuePrompt?.id);
+}
+
 export async function resolveEffectiveAgentForTicket(
-  ticket: Pick<Ticket, "queueId" | "companyId">,
+  ticket: Pick<Ticket, "queueId" | "companyId"> & {
+    userId?: number | null;
+    isBot?: boolean;
+    dataWebhook?: unknown;
+  },
   whatsapp: Whatsapp,
   companyId: number
 ): Promise<{
   resolved: ResolvedConnectionAgent | null;
   fromQueueFollowUp: boolean;
+  fromQueuePrompt?: boolean;
   queue: Queue | null;
 }> {
+  if (isHumanAttendantTicket(ticket as any) || isTicketTransferredToHuman(ticket as any)) {
+    return { resolved: null, fromQueueFollowUp: false, fromQueuePrompt: false, queue: null };
+  }
+
   const queue = await getActiveFollowUpQueueForTicket(ticket);
   if (queue && queue.followUpPromptId) {
     try {
@@ -81,26 +126,67 @@ export async function resolveEffectiveAgentForTicket(
         Number(queue.followUpPromptId)
       );
       if (resolved) {
-        return { resolved, fromQueueFollowUp: true, queue };
+        return { resolved, fromQueueFollowUp: true, fromQueuePrompt: false, queue };
       }
     } catch (err: any) {
       logger.warn(
-        `[QUEUE-FOLLOWUP] Prompt ${queue.followUpPromptId} da fila ${queue.id} falhou ao resolver (${err?.message || err}); tentando agente da conexão.`
+        `[QUEUE-FOLLOWUP] Prompt ${queue.followUpPromptId} da fila ${queue.id} falhou ao resolver (${err?.message || err}); tentando agente da fila/conexão.`
       );
     }
   }
+
+  const queuePrompt = await getPromptAssignedToQueueForTicket(ticket);
+  if (queuePrompt?.id) {
+    try {
+      const resolved = await resolvePromptWithLlmProvider(
+        companyId,
+        Number(queuePrompt.id)
+      );
+      if (resolved) {
+        const plainQueue =
+          queue ||
+          (ticket.queueId
+            ? await Queue.findOne({
+                where: { id: Number(ticket.queueId), companyId: Number(companyId) }
+              })
+            : null);
+        return {
+          resolved,
+          fromQueueFollowUp: false,
+          fromQueuePrompt: true,
+          queue: plainQueue
+        };
+      }
+    } catch (err: any) {
+      logger.warn(
+        `[QUEUE-AGENT] Prompt ${queuePrompt.id} vinculado à fila ${ticket.queueId} falhou ao resolver (${err?.message || err}); tentando agente da conexão.`
+      );
+    }
+  }
+
   const connResolved = await resolveConnectionAgentFromWhatsapp(whatsapp, companyId);
-  return { resolved: connResolved, fromQueueFollowUp: false, queue };
+  return { resolved: connResolved, fromQueueFollowUp: false, fromQueuePrompt: false, queue };
 }
 
 export async function whatsappOrFollowUpQueueHasAgent(
   whatsapp: Whatsapp | Record<string, any>,
-  ticket?: Pick<Ticket, "queueId" | "companyId"> | null
+  ticket?:
+    | (Pick<Ticket, "queueId" | "companyId"> & {
+        userId?: number | null;
+        isBot?: boolean;
+        dataWebhook?: unknown;
+      })
+    | null
 ): Promise<boolean> {
+  if (ticket && (isHumanAttendantTicket(ticket as any) || isTicketTransferredToHuman(ticket as any))) {
+    return false;
+  }
   if (whatsappHasConnectionAgent(whatsapp)) return true;
   if (!ticket) return false;
   const queue = await getActiveFollowUpQueueForTicket(ticket);
-  return Boolean(queue?.followUpPromptId);
+  if (queue?.followUpPromptId) return true;
+  const queuePrompt = await getPromptAssignedToQueueForTicket(ticket);
+  return Boolean(queuePrompt?.id);
 }
 
 function scheduleQueueFollowUpDelay(

@@ -966,6 +966,43 @@ export class ReceibedWhatsAppService {
             chatbotAt: moment().toDate()
           });
         }
+
+        try {
+          await ticket.reload();
+          const { isTicketTransferredToHuman } = await import("../../helpers/ticketHumanAccept");
+          const { whatsappOrFollowUpQueueHasAgent } = await import("../QueueService/QueueFollowUpService");
+          if (
+            !ticket.userId &&
+            !isTicketTransferredToHuman(ticket) &&
+            ticket.queueId &&
+            (await whatsappOrFollowUpQueueHasAgent(whatsapp, ticket))
+          ) {
+            const bodyForQueueAgent = String(
+              message.text || message.interactiveReplyId || ticket.lastMessage || ""
+            ).trim();
+            if (bodyForQueueAgent) {
+              const queueWid = String(message.idMessage || "");
+              const { tryClaimOficialAgentInbound } = await import("./oficialAgentInboundClaim");
+              const queueClaimed = await tryClaimOficialAgentInbound(
+                companyId,
+                queueWid
+              );
+              if (queueClaimed) {
+                const { processWhatsAppOficialAgentInbound } = await import("./processWhatsAppOficialAgentInbound");
+                await processWhatsAppOficialAgentInbound({
+                  connection: whatsapp,
+                  ticket,
+                  contact,
+                  body: bodyForQueueAgent,
+                  messageWid: queueWid
+                });
+                return;
+              }
+            }
+          }
+        } catch (queueAgentErr: any) {
+          logger.warn(`[WHATSAPP OFICIAL] agente de fila após verifyQueue falhou ticket=${ticket.id}: ${queueAgentErr?.message || queueAgentErr}`);
+        }
       }
 
       // ✅ IMPLEMENTAÇÃO DO SAYCHATBOT PARA API OFICIAL

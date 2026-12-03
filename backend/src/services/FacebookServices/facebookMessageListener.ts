@@ -67,16 +67,16 @@ async function resumeMetaAgentAfterWebhookDedupe(params: {
   if (["closed", "nps"].includes(String(ticket.status || ""))) return;
   if (ticket.isGroup) return;
 
-  const { isHumanAttendantTicket } = await import(
+  const { isHumanAttendantTicket, isTicketTransferredToHuman } = await import(
     "../../helpers/ticketHumanAccept"
   );
-  if (isHumanAttendantTicket(ticket)) return;
+  if (isHumanAttendantTicket(ticket) || isTicketTransferredToHuman(ticket)) return;
 
   const freshConn = (await Whatsapp.findByPk(token.id)) || token;
-  const { whatsappHasConnectionAgent } = await import(
-    "../../providers/anthropic/services/resolveConnectionAgent"
+  const { whatsappOrFollowUpQueueHasAgent } = await import(
+    "../QueueService/QueueFollowUpService"
   );
-  if (!whatsappHasConnectionAgent(freshConn)) return;
+  if (!(await whatsappOrFollowUpQueueHasAgent(freshConn, ticket))) return;
 
   // Já existe resposta do agente neste ticket após o inbound?
   const agentReply = await Message.findOne({
@@ -1042,10 +1042,17 @@ export const handleMessage = async (
         try {
           const freshConn =
             (await Whatsapp.findByPk(getSession.id)) || getSession;
-          const { whatsappHasConnectionAgent } = await import(
-            "../../providers/anthropic/services/resolveConnectionAgent"
+          const { isHumanAttendantTicket, isTicketTransferredToHuman } = await import(
+            "../../helpers/ticketHumanAccept"
           );
-          if (whatsappHasConnectionAgent(freshConn)) {
+          const { whatsappOrFollowUpQueueHasAgent } = await import(
+            "../QueueService/QueueFollowUpService"
+          );
+          if (
+            !isHumanAttendantTicket(ticket) &&
+            !isTicketTransferredToHuman(ticket) &&
+            (await whatsappOrFollowUpQueueHasAgent(freshConn, ticket))
+          ) {
             const agentBody = String(message?.text || bodyMessage || "").trim();
             const agentWid = String(message?.mid || mid || "");
             const agentChannel = String(

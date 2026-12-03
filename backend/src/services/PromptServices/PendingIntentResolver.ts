@@ -18,7 +18,10 @@ import Prompt from "../../models/Prompt";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
 import { normalizeAgentConversationalMemory } from "../../helpers/agentConversationalMemory";
 import PromptSmartAction from "../../models/PromptSmartAction";
-import { executeSmartAction } from "./PromptSmartActionExecutorService";
+import {
+  executeSmartAction,
+  findEnabledTransferSmartAction
+} from "./PromptSmartActionExecutorService";
 import {
   assistantTextImpliesTransferToHuman,
   userConfirmsTransferAfterAgentOffer,
@@ -34,7 +37,8 @@ import { userExpressesSoftDeclineOrDeferral } from "../../helpers/assistantUserD
 import {
   activityExecutionAuthorized,
   isSilentCustomerSmartActionSlug,
-  leadExecutionAuthorized
+  leadExecutionAuthorized,
+  userMessageMatchesActionTriggers
 } from "../../helpers/assistantCrmActionIntent";
 import {
   registerPendingIntents,
@@ -183,6 +187,10 @@ async function findEnabledTransferAction(
   prompt: Prompt,
   ticket: Ticket
 ): Promise<PromptSmartAction | null> {
+  if (typeof findEnabledTransferSmartAction === "function") {
+    const found = await findEnabledTransferSmartAction(prompt, ticket.companyId);
+    if (found) return found;
+  }
   try {
     const actions = await PromptSmartAction.findAll({
       where: { promptId: prompt.id, companyId: ticket.companyId }
@@ -334,40 +342,45 @@ export async function resolvePendingIntents(
   const rememberedVars = memoryActionVariables(ticket, prompt?.id);
   const lastAssistantText = String(rememberedVars.lastAssistantQuestion || "");
 
-  /** Pedido explícito do cliente — só se a ação Transferir estiver ativa no agente. */
-  if (prompt && userRequestsHumanTransfer(body)) {
+  /** Pedido explícito do cliente ou palavra-chave configurada na ação Transferir Chamado. */
+  if (prompt) {
     const transferAction = await findEnabledTransferAction(prompt, ticket);
     if (transferAction) {
-      try {
-        const result = await executeSmartAction(
-          "transferirChamado",
-          prompt,
-          ticket,
-          contact,
-          {
-            ...rememberedVars,
-            customerReply: body,
-            lastUserMessage: body,
-            userRequestedTransfer: true,
-            transferAuthorized: true
-          },
-          {
-            smartActionId: transferAction.id,
-            scriptSlug: String(transferAction.slug || "transferirchamado")
+      const userPatterns = normalizePatternList((transferAction as any).userTriggerPatterns);
+      const userPatternHit = userMessageMatchesActionTriggers(body, userPatterns);
+      const userExplicit = userRequestsHumanTransfer(body);
+      if (userExplicit || userPatternHit) {
+        try {
+          const result = await executeSmartAction(
+            "transferirChamado",
+            prompt,
+            ticket,
+            contact,
+            {
+              ...rememberedVars,
+              customerReply: body,
+              lastUserMessage: body,
+              userRequestedTransfer: true,
+              transferAuthorized: true
+            },
+            {
+              smartActionId: transferAction.id,
+              scriptSlug: String(transferAction.slug || "transferirchamado")
+            }
+          );
+          if (result.success) {
+            const remaining = intents.filter((i) => i.kind !== "transfer");
+            await persistRemainingPendingIntents(ticket, remaining);
+            return {
+              handled: true,
+              message: result.message,
+              satisfiedKinds: ["transfer"],
+              remainingIntents: remaining
+            };
           }
-        );
-        if (result.success) {
-          const remaining = intents.filter((i) => i.kind !== "transfer");
-          await persistRemainingPendingIntents(ticket, remaining);
-          return {
-            handled: true,
-            message: result.message,
-            satisfiedKinds: ["transfer"],
-            remainingIntents: remaining
-          };
+        } catch (e) {
+          logger.warn("[PendingIntentResolver] transferência por pedido/gatilho do cliente falhou:", e as any);
         }
-      } catch (e) {
-        logger.warn("[PendingIntentResolver] transferência por pedido do cliente falhou:", e as any);
       }
     }
   }
@@ -488,7 +501,10 @@ export async function resolvePendingIntents(
         case "transfer": {
           const transferAction = prompt ? await findEnabledTransferAction(prompt, ticket) : null;
           if (!transferAction) return false;
-          const userAsked = userRequestsHumanTransfer(body);
+          const userPatterns = normalizePatternList((transferAction as any).userTriggerPatterns);
+          const userAsked =
+            userRequestsHumanTransfer(body) ||
+            userMessageMatchesActionTriggers(body, userPatterns);
           const userConfirmed = userConfirmsTransferAfterAgentOffer(body, lastAssistantText);
           if (!userAsked && !userConfirmed) {
             return false;

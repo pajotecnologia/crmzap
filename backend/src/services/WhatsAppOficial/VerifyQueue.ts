@@ -31,7 +31,8 @@ import typebotListenerOficial from "../TypebotServices/typebotListenerOficial";
 import { handleMessageIntegration } from "../WbotServices/wbotMessageListener";
 import sgpListenerOficial from "../IntegrationsServices/Sgp/sgpListenerOficial";
 import { whatsappHasConnectionAgent } from "../../providers/anthropic/services/resolveConnectionAgent";
-import { isTicketInFollowUpQueue } from "../QueueService/QueueFollowUpService";
+import { isTicketInQueueWithAgent } from "../QueueService/QueueFollowUpService";
+import { isTicketTransferredToHuman } from "../../helpers/ticketHumanAccept";
 
 const verifyQueueOficial = async (
     msg: IMessageReceived,
@@ -43,7 +44,10 @@ const verifyQueueOficial = async (
     const companyId = ticket.companyId;
     // console.log("GETTING WHATSAPP VERIFY QUEUE", ticket.whatsappId, wbot.id)
     const whatsappFull = await ShowWhatsAppService(ticket.whatsappId!, companyId);
-    if (whatsappHasConnectionAgent(whatsappFull) || (await isTicketInFollowUpQueue(ticket))) {
+    if (
+        !isTicketTransferredToHuman(ticket) &&
+        (whatsappHasConnectionAgent(whatsappFull) || (await isTicketInQueueWithAgent(ticket)))
+    ) {
         logger.info(
             `[verifyQueueOficial] ticket ${ticket.id}: agente IA na conexão/fila — fila automática ignorada`
         );

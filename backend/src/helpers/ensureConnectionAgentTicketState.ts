@@ -2,21 +2,27 @@ import Ticket from "../models/Ticket";
 import { whatsappHasConnectionAgent } from "../providers/anthropic/services/resolveConnectionAgent";
 import Whatsapp from "../models/Whatsapp";
 import UpdateTicketService from "../services/TicketServices/UpdateTicketService";
-import { isTicketInFollowUpQueue } from "../services/QueueService/QueueFollowUpService";
+import { isTicketInQueueWithAgent } from "../services/QueueService/QueueFollowUpService";
+import {
+  isHumanAttendantTicket,
+  isTicketTransferredToHuman
+} from "./ticketHumanAccept";
 
-/** Prepara ticket para o agente da conexão responder (modo bot + sem fila humana). */
+/** Prepara ticket para o agente responder (modo bot; preserva fila quando o agente atua na fila). */
 export async function ensureConnectionAgentTicketState(
   ticket: Ticket,
   whatsapp: Whatsapp,
   companyId: number
 ): Promise<void> {
-  const inFollowUpQueue = await isTicketInFollowUpQueue(ticket);
-  if (!whatsappHasConnectionAgent(whatsapp) && !inFollowUpQueue) return;
+  if (isHumanAttendantTicket(ticket) || isTicketTransferredToHuman(ticket)) return;
+
+  const inQueueWithAgent = await isTicketInQueueWithAgent(ticket);
+  if (!whatsappHasConnectionAgent(whatsapp) && !inQueueWithAgent) return;
 
   const patch: Record<string, unknown> = {};
   if (ticket.useIntegration !== true) patch.useIntegration = true;
   if (ticket.isBot !== true) patch.isBot = true;
-  if (ticket.queueId != null && !inFollowUpQueue) patch.queueId = null;
+  if (ticket.queueId != null && !inQueueWithAgent) patch.queueId = null;
   if (ticket.userId != null) patch.userId = null;
 
   if (Object.keys(patch).length) {

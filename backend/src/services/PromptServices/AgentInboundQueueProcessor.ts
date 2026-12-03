@@ -682,6 +682,22 @@ export async function handleAgentInboundMessage(job: { id?: string | number; dat
           text: reply,
           userText
         });
+        try {
+          const { maybeExecuteImmediateAgentTransferFromReply } = await import(
+            "./PromptSmartActionExecutorService"
+          );
+          await maybeExecuteImmediateAgentTransferFromReply({
+            prompt,
+            ticket,
+            contact,
+            reply
+          });
+        } catch (xferErr) {
+          logger.warn(
+            `[AGENT-INBOUND-QUEUE] transferência imediata pós-resposta falhou ticket=${ticket.id}:`,
+            xferErr as any
+          );
+        }
       }
       if (
         (prompt as any).__llmProvider === "gemini" &&

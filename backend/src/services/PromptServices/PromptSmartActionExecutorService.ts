@@ -37,6 +37,8 @@ import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProac
 import { parseDateTimeFromText } from "../../helpers/parseDateTimeFromText";
 import { findConflictingScheduleSlot } from "../../helpers/scheduleSlotConflict";
 import {
+  assistantTextImpliesTransferToHuman,
+  isTransferOfferQuestion,
   resolveTransferCustomerMessage,
   transferExecutionAuthorized
 } from "../../helpers/assistantTransferIntent";
@@ -47,9 +49,15 @@ import {
 } from "../../helpers/meetingSlotDuration";
 import {
   activityExecutionAuthorized,
+  assistantTextMatchesActionTriggers,
   isSilentCustomerSmartActionSlug,
-  leadExecutionAuthorized
+  leadExecutionAuthorized,
+  userMessageMatchesActionTriggers
 } from "../../helpers/assistantCrmActionIntent";
+import {
+  buildHumanTransferTicketDataWebhook,
+  isTicketTransferredToHuman
+} from "../../helpers/ticketHumanAccept";
 
 export { isSilentCustomerSmartActionSlug };
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
@@ -422,21 +430,51 @@ export async function executeSmartAction(
       string,
       unknown
     >;
+    const callerVars: Record<string, unknown> = {};
+    if (variables && typeof variables === "object") {
+      for (const [k, v] of Object.entries(variables)) {
+        if (v !== undefined && v !== null && String(v).trim() !== "") {
+          callerVars[k] = v;
+        }
+      }
+    }
     const colResponse =
       action.responseMessage != null ? String(action.responseMessage).trim() : "";
     const mergedVars: Record<string, unknown> = {
       ...memoryActionVariables(ticket, contact, prompt.id),
       ...baseVars,
-      ...(variables && typeof variables === "object" ? variables : {})
+      ...callerVars
     };
+    const branch = inferHandlerBranch(action, actionSlug);
+    if (branch === "transferirChamado" || branch === "transferirAtendimento") {
+      const cfgQueueId =
+        baseVars.queueId != null && Number.isFinite(Number(baseVars.queueId)) && Number(baseVars.queueId) > 0
+          ? Number(baseVars.queueId)
+          : null;
+      if (cfgQueueId != null) {
+        mergedVars.queueId = cfgQueueId;
+      }
+      const cfgUserId =
+        baseVars.userId != null && Number.isFinite(Number(baseVars.userId)) && Number(baseVars.userId) > 0
+          ? Number(baseVars.userId)
+          : null;
+      if (cfgUserId != null) {
+        mergedVars.userId = cfgUserId;
+      }
+      const cfgWhatsappId =
+        baseVars.whatsappId != null && Number.isFinite(Number(baseVars.whatsappId)) && Number(baseVars.whatsappId) > 0
+          ? Number(baseVars.whatsappId)
+          : null;
+      if (cfgWhatsappId != null) {
+        mergedVars.whatsappId = cfgWhatsappId;
+      }
+    }
     if (
       colResponse &&
       !String((mergedVars.responseMessage ?? mergedVars.msgTransfer ?? "") as string).trim()
     ) {
       mergedVars.responseMessage = colResponse;
     }
-
-    const branch = inferHandlerBranch(action, actionSlug);
     const features = await resolveEffectiveAgentFeaturesForCompany(prompt, ticket.companyId);
     if (!features.actionsEnabled) {
       return { success: false, message: "" };
@@ -508,8 +546,13 @@ export async function executeSmartAction(
 
     const isTransferBranch =
       branch === "transferirChamado" || branch === "transferirAtendimento";
+    const transferPatternAuthorized =
+      isTransferBranch &&
+      (userMessageMatchesActionTriggers(inboundText, userPatterns) ||
+        assistantTextMatchesActionTriggers(lastAssistantText, agentPatterns));
     if (
       isTransferBranch &&
+      !transferPatternAuthorized &&
       !transferExecutionAuthorized({
         transferAuthorized: mergedVars.transferAuthorized,
         userRequestedTransfer: mergedVars.userRequestedTransfer,
@@ -647,10 +690,18 @@ export async function executeSmartAction(
     }
 
     try {
-      const nextDw = {
-        ...dw,
+      const latestDw = normalizeTicketDataWebhook((ticket as any).dataWebhook) as Record<string, any>;
+      const latestAgentState = (latestDw.agentState && typeof latestDw.agentState === "object"
+        ? latestDw.agentState
+        : agentState) as Record<string, any>;
+      const handoffMeta =
+        latestDw.humanTransferHandoff ||
+        (isTransferBranch && result.success ? result.data?.humanTransferHandoff : undefined);
+      const nextDw: Record<string, any> = {
+        ...latestDw,
+        ...(handoffMeta ? { humanTransferHandoff: handoffMeta } : {}),
         agentState: {
-          ...agentState,
+          ...latestAgentState,
           lastHandledAction: dedupKey,
           lastHandledAt: new Date().toISOString(),
           lastHandledOutcome: (result.success ? "success" : "failure") as "success" | "failure"
@@ -1212,8 +1263,12 @@ async function handleTransferirChamado(
 
   /**
    * Mesmo efeito central do nó "attendant" em Automações (ActionsWebhookService):
-   * atribuir fila/usuário, encerrar modo bot/integração e limpar dataWebhook para o humano assumir.
+   * atribuir fila/usuário, encerrar modo bot/integração e registrar marca durável de transferência humana.
    */
+  const transferWebhook = buildHumanTransferTicketDataWebhook(ticket.dataWebhook, {
+    queueId,
+    userId: userId || null
+  });
   const ticketData: Record<string, unknown> = {
     queueId,
     userId: userId || null,
@@ -1223,7 +1278,7 @@ async function handleTransferirChamado(
     useIntegration: false,
     isBot: false,
     integrationId: null,
-    dataWebhook: null
+    dataWebhook: transferWebhook
   };
   if (whatsappId != null && whatsappId > 0) {
     const whatsapp = await Whatsapp.findOne({
@@ -1258,7 +1313,13 @@ async function handleTransferirChamado(
   return {
     success: true,
     message: customerMessage,
-    data: { queueId, userId, whatsappId, msgTransfer: customerMessage }
+    data: {
+      queueId,
+      userId,
+      whatsappId,
+      msgTransfer: customerMessage,
+      humanTransferHandoff: transferWebhook.humanTransferHandoff
+    }
   };
 }
 
@@ -1447,5 +1508,100 @@ async function handleEnviarLink(
     success: true,
     message,
     data: { url, urlName }
+  };
+}
+
+export async function findEnabledTransferSmartAction(
+  prompt: Prompt,
+  companyId: number
+): Promise<PromptSmartAction | null> {
+  try {
+    const actions = await PromptSmartAction.findAll({
+      where: smartActionWhereForRuntime(prompt, companyId) as any,
+      order: [["id", "ASC"]]
+    });
+    return (
+      actions.find(
+        (a) =>
+          (a as any).enabled !== false &&
+          (String(a.type || "").toLowerCase() === "transferir" ||
+            /transfer/.test(String(a.slug || "").toLowerCase()))
+      ) || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Executa a transferência imediatamente após o agente responder quando o texto enviado
+ * declara transferência ou casa com `agentTriggerPatterns` da ação (sem ser pergunta de confirmação).
+ */
+export async function maybeExecuteImmediateAgentTransferFromReply(params: {
+  prompt: Prompt | null | undefined;
+  ticket: Ticket;
+  contact: Contact;
+  reply: string;
+}): Promise<{ transferred: boolean; alreadyTransferred?: boolean; message?: string; data?: any }> {
+  const { prompt, contact } = params;
+  const reply = String(params.reply || "").trim();
+  if (!prompt?.id || !params.ticket?.id || !reply) {
+    return { transferred: false };
+  }
+
+  let ticket = params.ticket;
+  try {
+    const fresh = await Ticket.findByPk(ticket.id);
+    if (fresh) ticket = fresh;
+  } catch {
+    /* usa ticket em memória */
+  }
+
+  if (
+    isTicketTransferredToHuman(ticket) ||
+    (ticket.isBot === false && ticket.useIntegration === false)
+  ) {
+    return { transferred: false, alreadyTransferred: true };
+  }
+
+  const features = await resolveEffectiveAgentFeaturesForCompany(prompt, ticket.companyId);
+  if (!features.actionsEnabled) {
+    return { transferred: false };
+  }
+
+  const transferAction = await findEnabledTransferSmartAction(prompt, ticket.companyId);
+  if (!transferAction) {
+    return { transferred: false };
+  }
+
+  const agentPatterns = normalizePatternList((transferAction as any).agentTriggerPatterns);
+  const patternMatched = assistantTextMatchesActionTriggers(reply, agentPatterns);
+  const phraseMatched = assistantTextImpliesTransferToHuman(reply);
+  if (!patternMatched && !phraseMatched) {
+    return { transferred: false };
+  }
+  if (!patternMatched && isTransferOfferQuestion(reply)) {
+    return { transferred: false };
+  }
+
+  const res = await executeSmartAction(
+    "transferirChamado",
+    prompt,
+    ticket,
+    contact,
+    {
+      assistantDeclaredTransfer: true,
+      transferAuthorized: true,
+      lastAssistantQuestion: reply
+    },
+    {
+      smartActionId: transferAction.id,
+      scriptSlug: String(transferAction.slug || "transferirchamado")
+    }
+  );
+  return {
+    transferred: res.success === true,
+    message: res.message,
+    data: res.data
   };
 }

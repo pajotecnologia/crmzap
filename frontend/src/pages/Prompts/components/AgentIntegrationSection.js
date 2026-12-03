@@ -624,8 +624,11 @@ export default function AgentIntegrationSection({
 
           {onQueueChange ? (
             <div className={classes.section}>
-              <Typography className={classes.fieldLabel}>Fila padrão</Typography>
-              <Typography className={classes.fieldHint}>WhatsApp deste agente.</Typography>
+              <Typography className={classes.fieldLabel}>Fila de atuação do agente</Typography>
+              <Typography className={classes.fieldHint}>
+                Se definida, este agente assume automaticamente os tickets dessa fila mesmo sem
+                estar selecionado na conexão do WhatsApp.
+              </Typography>
               <TextField
                 fullWidth
                 select

@@ -353,6 +353,7 @@ export async function triggerHook(params: TriggerHookParams): Promise<TriggerHoo
     const mergedVars: Record<string, unknown> = {
       ...(cand.variables || {}),
       ...(context.variables || {}),
+      transferAuthorized: true,
       __hookMoment: moment,
       __hookSource: cand.source
     };

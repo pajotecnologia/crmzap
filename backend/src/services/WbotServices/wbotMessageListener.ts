@@ -165,10 +165,16 @@ import {
 } from "../../providers/anthropic/services/resolveConnectionAgent";
 import {
   isTicketInFollowUpQueue,
+  isTicketInQueueWithAgent,
   recordCustomerInboundOnQueueFollowUp,
   resolveEffectiveAgentForTicket,
   whatsappOrFollowUpQueueHasAgent
 } from "../QueueService/QueueFollowUpService";
+import {
+  buildHumanTransferTicketDataWebhook,
+  isHumanAttendantTicket,
+  isTicketTransferredToHuman
+} from "../../helpers/ticketHumanAccept";
 import { ensureConnectionAgentTicketState } from "../../helpers/ensureConnectionAgentTicketState";
 import { buildWhereForConnectionAgentHistory } from "../../helpers/connectionAiMessageHistory";
 import { logAiCallDebug } from "../../helpers/aiCallDebugLog";
@@ -1115,10 +1121,10 @@ export const verifyMediaMessage = async (
     });
 
     // Garantir sinalização de IA/integração também para mensagens de mídia do cliente
-    if (!msg.key.fromMe && ticket.status === "open" && !ticket.userId) {
+    if (!msg.key.fromMe && ticket.status === "open" && !ticket.userId && !isTicketTransferredToHuman(ticket)) {
       const wa =
         ticket.whatsapp || (await Whatsapp.findByPk(ticket.whatsappId));
-      if (whatsappHasConnectionAgent(wa)) {
+      if (await whatsappOrFollowUpQueueHasAgent(wa, ticket)) {
         const shouldMarkAsBot =
           ticket.isBot === true ||
           ticket.useIntegration === true ||
@@ -1335,11 +1341,11 @@ export const verifyMessage = async (
   console.log(`[DEBUG 2026] verifyMessage: lastMessage atualizada para ticket ${ticket.id}. Reloading ticket for socket emission...`);
 
   // Garantir visibilidade em "Atendendo" e continuidade do Agente na 2ª mensagem:
-  // Só marcar IA quando a conexão tem agente configurado (não campanha / chatbot genérico).
-  if (!msg.key.fromMe && ticket.status === "open" && !ticket.userId) {
+  // Só marcar IA quando a conexão/fila tem agente configurado e o ticket não foi transferido para humano.
+  if (!msg.key.fromMe && ticket.status === "open" && !ticket.userId && !isTicketTransferredToHuman(ticket)) {
     const wa =
       ticket.whatsapp || (await Whatsapp.findByPk(ticket.whatsappId));
-    if (whatsappHasConnectionAgent(wa)) {
+    if (await whatsappOrFollowUpQueueHasAgent(wa, ticket)) {
       const shouldMarkAsBot =
         ticket.isBot === true ||
         ticket.useIntegration === true ||
@@ -1631,9 +1637,9 @@ const verifyQueue = async (
   const companyId = ticket.companyId;
 
   try {
-    if (await isTicketInFollowUpQueue(ticket)) {
+    if (!isTicketTransferredToHuman(ticket) && (await isTicketInQueueWithAgent(ticket))) {
       logger.info(
-        `[verifyQueue] ticket ${ticket.id}: em fila de follow-up IA — fila automática ignorada`
+        `[verifyQueue] ticket ${ticket.id}: em fila com agente IA — fila automática ignorada`
       );
       return;
     }
@@ -1860,7 +1866,11 @@ const verifyQueue = async (
       }
     });
 
-    if (enableQueuePosition) {
+    const queueHasAiAgent = await isTicketInQueueWithAgent({
+      queueId: queues[0].id,
+      companyId
+    });
+    if (enableQueuePosition && !queueHasAiAgent) {
       const qtd = count.count === 0 ? 1 : count.count;
         const shouldSend = resolveShouldSendQueueEntryMessage({
           queueName: queues[0].name,
@@ -2304,7 +2314,11 @@ const verifyQueue = async (
         queueId: choosenQueue.id
       });
 
-      if (enableQueuePosition && !choosenQueue.chatbots.length) {
+      const chosenQueueHasAiAgent = await isTicketInQueueWithAgent({
+        queueId: choosenQueue.id,
+        companyId
+      });
+      if (enableQueuePosition && !choosenQueue.chatbots.length && !chosenQueueHasAiAgent) {
         const qtd = count.count === 0 ? 1 : count.count;
         const shouldSend = resolveShouldSendQueueEntryMessage({
           queueName: choosenQueue.name,
@@ -2850,19 +2864,25 @@ export const transferQueue = async (
   userId?: number | null,
   whatsappId?: number | null
 ): Promise<void> => {
-  const ticketData: {
-    queueId: number;
-    userId?: number;
-    whatsappId?: number | null;
-  } = { queueId };
-  if (userId != null && Number(userId) > 0) {
-    ticketData.userId = Number(userId);
-  }
+  const hasUser = userId != null && Number(userId) > 0;
+  const ticketData: Record<string, unknown> = {
+    queueId,
+    userId: hasUser ? Number(userId) : null,
+    status: !hasUser ? "pending" : ticket.isGroup ? "group" : "open",
+    isTransfered: true,
+    useIntegration: false,
+    isBot: false,
+    integrationId: null,
+    dataWebhook: buildHumanTransferTicketDataWebhook(ticket.dataWebhook, {
+      queueId,
+      userId: hasUser ? Number(userId) : null
+    })
+  };
   if (whatsappId != null && Number(whatsappId) > 0) {
     ticketData.whatsappId = Number(whatsappId);
   }
   await UpdateTicketService({
-    ticketData,
+    ticketData: ticketData as any,
     ticketId: ticket.id,
     companyId: ticket.companyId
   });
@@ -4355,6 +4375,22 @@ const handleOpenAi = async (
             guardLabel: "llm-first duplicado",
             userText: bodyMessage
           });
+          try {
+            const { maybeExecuteImmediateAgentTransferFromReply } = await import(
+              "../PromptServices/PromptSmartActionExecutorService"
+            );
+            await maybeExecuteImmediateAgentTransferFromReply({
+              prompt,
+              ticket,
+              contact,
+              reply
+            });
+          } catch (xferErr) {
+            logger.warn(
+              `[AI-TRANSFER] transferência imediata pós-resposta falhou ticket=${ticket.id}:`,
+              xferErr as any
+            );
+          }
         }
         if (
           (prompt as any).__llmProvider === "gemini" &&
@@ -5102,6 +5138,22 @@ ${WHATSAPP_AGENT_AGGREGATED_DOCUMENT_BRIDGE}
               guardLabel: "llm-first áudio duplicado",
               userText: transcribedText
             });
+            try {
+              const { maybeExecuteImmediateAgentTransferFromReply } = await import(
+                "../PromptServices/PromptSmartActionExecutorService"
+              );
+              await maybeExecuteImmediateAgentTransferFromReply({
+                prompt,
+                ticket,
+                contact,
+                reply
+              });
+            } catch (xferErr) {
+              logger.warn(
+                `[AI-TRANSFER] transferência imediata pós-resposta áudio falhou ticket=${ticket.id}:`,
+                xferErr as any
+              );
+            }
           }
           await markAgentProcessingFinished({
             ticket,
@@ -6396,7 +6448,7 @@ const handleMessage = async (
               logger.warn(`[AI PRIORITY] ticket ${ticket.id}: falha ao limpar awaitingUserResponse —`, e);
             }
           }
-          const keepFollowUpQueue = await isTicketInFollowUpQueue(ticket);
+          const keepFollowUpQueue = await isTicketInQueueWithAgent(ticket);
           if (
             (!keepFollowUpQueue && ticket.queueId !== null) ||
             ticket.userId !== null ||
@@ -6664,8 +6716,8 @@ const handleMessage = async (
     ) {
       await ensureConnectionAgentTicketState(ticket, waReceiver, companyId);
       await ticket.reload();
-      // Desabilita fila humana e atendimento humano enquanto a IA estiver ativa (preserva fila de follow-up IA)
-      const keepFollowUpQueue = await isTicketInFollowUpQueue(ticket);
+      // Desabilita fila humana e atendimento humano enquanto a IA estiver ativa (preserva fila com agente IA / follow-up)
+      const keepFollowUpQueue = await isTicketInQueueWithAgent(ticket);
       if ((!keepFollowUpQueue && ticket.queueId !== null) || ticket.userId !== null || (ticket.status !== "pending" && ticket.status !== "open")) {
         await UpdateTicketService({
           ticketData: {
@@ -6809,6 +6861,59 @@ const handleMessage = async (
         await ticketTraking.update({
           chatbotAt: moment().toDate()
         });
+      }
+
+      try {
+        await ticket.reload({
+          include: [
+            { model: Queue, as: "queue" },
+            { model: User, as: "user" },
+            { model: Contact, as: "contact" },
+            { model: Whatsapp, as: "whatsapp" }
+          ]
+        });
+        if (
+          !(ticket as any).__connectionAgentInboundHandled &&
+          !isGroup &&
+          !ticket.userId &&
+          !isHumanAttendantTicket(ticket) &&
+          !isTicketTransferredToHuman(ticket) &&
+          ticket.queueId &&
+          (await whatsappOrFollowUpQueueHasAgent(whatsapp, ticket))
+        ) {
+          const postQueueBody = getBodyMessage(msg) || "";
+          const postQueueHasMedia = !!(
+            msg.message?.audioMessage ||
+            msg.message?.imageMessage ||
+            msg.message?.videoMessage ||
+            msg.message?.documentMessage
+          );
+          if (postQueueBody.trim() || postQueueHasMedia) {
+            await ensureConnectionAgentTicketState(ticket, whatsapp, companyId);
+            await ticket.reload();
+            logger.info(
+              `[AI-QUEUE] pós-verifyQueue handleOpenAi ticket=${ticket.id} queueId=${ticket.queueId}`
+            );
+            const agentReplied = await handleOpenAi(msg, wbot, ticket, contact, mediaSent, ticketTraking);
+            if (agentReplied) {
+              (ticket as any).__connectionAgentInboundHandled = true;
+              try {
+                const io = getIO();
+                const refreshed = await ShowTicketService(ticket.id, companyId);
+                io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+                  action: "update",
+                  ticket: refreshed,
+                  ticketId: refreshed.id
+                });
+              } catch {
+                /* ignore */
+              }
+              return;
+            }
+          }
+        }
+      } catch (postQueueErr) {
+        logger.warn(`[AI-QUEUE] falha ao iniciar agente da fila ticket=${ticket.id}:`, postQueueErr as any);
       }
     }
 

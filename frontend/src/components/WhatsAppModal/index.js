@@ -19,7 +19,6 @@ import { useConnectionsMagicFrameStyles } from "../../pages/Connections/connecti
 import api from "../../services/api";
 import anthropicIntegrationService from "../../services/anthropicIntegrationService";
 import {
-  connectionAgentLabel,
   parseConnectionAgentValueForSave,
   whatsappAgentValueFromRecord
 } from "../../utils/connectionAgentValue";
@@ -1319,7 +1318,7 @@ const WhatsAppModal = ({
                     onAddQueue={() => setQueueModalOpen(true)}
                     selectedPrompt={selectedPrompt}
                     handleChangePrompt={handleChangePrompt}
-                    prompts={connectionAgents.length ? connectionAgents : prompts}
+                    prompts={prompts}
                     connectionAgents={connectionAgents}
                   />
                 )}

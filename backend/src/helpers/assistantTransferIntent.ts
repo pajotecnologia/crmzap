@@ -42,16 +42,31 @@ export function assistantTextImpliesTransferToHuman(text: string): boolean {
   const patterns = [
     /\bvou\s+te\s+transferir\b/,
     /\b(vou|irei)\s+(te\s+)?transfer(ir|i-lo|i-la)\b/,
-    /\btransferir\s+(a|para|pra)\s+(conversa|atendimento|chamado|você|voce)\b/,
-    /\btransferencia\s+para\s+(o\s+)?atendente\b/,
-    /\bencaminhar\s+(para\s+)?(um\s+)?atendente\b/,
+    /\btransferir\s+(a|o|para|pra|seu|sua)\s+(conversa|atendimento|chamado|voce|setor|equipe)\b/,
+    /\btransferindo\s+(seu|sua|o|a|voce)?\s*(conversa|atendimento|chamado|para|pra)?\b/,
+    /\btransferencia\s+para\s+(o\s+|um\s+)?(atendente|setor|equipe|humano)\b/,
+    /\b(vou|irei)\s+(te\s+)?encaminhar\b/,
+    /\bencaminhar\s+(seu|sua|o|a)?\s*(atendimento|chamado|conversa|contato)\b/,
+    /\bencaminhar\s+(para\s+)?(um\s+|o\s+)?(atendente|setor|equipe)\b/,
+    /\bencaminhando\s+(seu|sua|o|a)?\s*(atendimento|chamado|conversa|para)\b/,
     /\bpassar\s+(para\s+)?(um\s+)?atendente\b/,
-    /\bpassei\s+para\s+(um\s+)?atendente\b/,
+    /\bpassei\s+(para\s+)?(um\s+)?atendente\b/,
     /\bconversa\s+para\s+um\s+atendente\b/,
     /\batendente\s+(humano\s+)?vai\s+continuar\b/,
     /\batendente\s+para\s+continuar\b/
   ];
   return patterns.some((p) => p.test(t));
+}
+
+/** Retorna true quando o agente fez uma pergunta pedindo confirmação antes de transferir. */
+export function isTransferOfferQuestion(text: string): boolean {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  if (raw.endsWith("?")) return true;
+  const t = stripDiacritics(raw);
+  return /\b(deseja|quer|posso|gostaria)\s+(que\s+eu\s+)?(faca\s+a\s+transferencia|transfira|encaminhe|passar)\b/.test(
+    t
+  );
 }
 
 /** Cliente pede atendimento humano de forma explícita (não basta "sim" genérico). */
