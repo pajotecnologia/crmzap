@@ -28,6 +28,7 @@ export default function GoogleWorkspaceConnectForm({
   const [connecting, setConnecting] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [configMessage, setConfigMessage] = useState("");
+  const [redirectUri, setRedirectUri] = useState("");
   const [oauthModalOpen, setOauthModalOpen] = useState(false);
   const [authorizeUrl, setAuthorizeUrl] = useState("");
 
@@ -39,6 +40,7 @@ export default function GoogleWorkspaceConnectForm({
         if (!cancelled) {
           setConfigured(Boolean(status?.configured));
           setConfigMessage(status?.message || "");
+          setRedirectUri(status?.redirectUri || "");
         }
       } catch {
         if (!cancelled) {
@@ -199,6 +201,33 @@ export default function GoogleWorkspaceConnectForm({
           <Typography variant="body2" color="textSecondary" style={{ maxWidth: 420 }}>
             {integration?.description}
           </Typography>
+          {!configured ? (
+            <Box
+              mt={3}
+              p={2}
+              textAlign="left"
+              style={{
+                maxWidth: 520,
+                width: "100%",
+                borderRadius: 10,
+                backgroundColor: "rgba(237, 108, 2, 0.08)",
+                border: "1px solid rgba(237, 108, 2, 0.35)",
+              }}
+            >
+              <Typography variant="subtitle2" style={{ fontWeight: 600, marginBottom: 4 }}>
+                Configuração OAuth do Google pendente no servidor
+              </Typography>
+              <Typography variant="body2" color="textSecondary" style={{ marginBottom: 8 }}>
+                {configMessage ||
+                  "Defina GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET nas variáveis de ambiente do backend e faça o redeploy."}
+              </Typography>
+              {redirectUri ? (
+                <Typography variant="caption" color="textSecondary" style={{ display: "block", wordBreak: "break-all" }}>
+                  URI de redirecionamento (Google Cloud): <strong>{redirectUri}</strong>
+                </Typography>
+              ) : null}
+            </Box>
+          ) : null}
         </Box>
       </ConnectionSetupFluid>
 

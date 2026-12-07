@@ -478,8 +478,8 @@ const GROK_CONNECTION_STEPS = [
 
 const GOOGLE_WORKSPACE_CONNECTION_STEPS = [
   {
-    title: "Projeto Google Cloud",
-    desc: "Crie um projeto e credenciais OAuth 2.0 (tipo Aplicativo da Web) no Google Cloud Console.",
+    title: "Projeto e APIs no Google Cloud",
+    desc: "Crie um projeto no Google Cloud Console, ative Google Calendar API (e Drive/Sheets se for usar) e configure a Tela de permissão OAuth (em modo Teste, adicione seu e-mail em Usuários de teste).",
     icon: VpnKey,
     color: "#4285F4",
     links: [
@@ -490,15 +490,15 @@ const GOOGLE_WORKSPACE_CONNECTION_STEPS = [
     ],
   },
   {
-    title: "Conectar conta",
-    desc: "Clique em Conectar com Google e autorize a conta logada no navegador (popup OAuth).",
+    title: "Credenciais e Redirect URI no servidor",
+    desc: "Crie um ID do cliente OAuth (Aplicativo da Web) com URI de redirecionamento https://SEU-BACKEND/google/oauth/callback e configure GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET no Coolify.",
     icon: Settings,
     color: "#4285F4",
     links: [],
   },
   {
-    title: "MCP e Brain",
-    desc: "Com a conta vinculada, ative o MCP no Brain para Drive, Sheets ou eventos do Calendário.",
+    title: "Autorizar e ativar no Brain",
+    desc: "Após o redeploy, clique em Conectar com Google, autorize no popup e ative o chip Google Calendário no Brain.AI ou na aba Agendamentos.",
     icon: CheckCircleOutline,
     color: "#2e7d32",
     links: [],

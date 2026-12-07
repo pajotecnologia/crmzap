@@ -10,7 +10,10 @@ import {
   SERVICE_TO_INTEGRATION_KEY
 } from "../services/GoogleWorkspaceServices/googleOAuthConfig";
 import { listGoogleCalendarEvents } from "../services/GoogleWorkspaceServices/googleCalendarEventsService";
-import { getGoogleOAuthClientConfig } from "../services/GoogleWorkspaceServices/googleOAuthConfig";
+import {
+  getGoogleOAuthClientConfig,
+  resolveGoogleOAuthRedirectUri
+} from "../services/GoogleWorkspaceServices/googleOAuthConfig";
 import { handleGoogleLoginCallbackRedirect } from "./GoogleLoginController";
 
 function frontendBase(): string {
@@ -21,11 +24,12 @@ export const oauthStatus = async (
   _req: Request,
   res: Response
 ): Promise<Response> => {
+  const redirectUri = resolveGoogleOAuthRedirectUri();
   try {
     getGoogleOAuthClientConfig();
-    return res.json({ configured: true });
+    return res.json({ configured: true, redirectUri });
   } catch (e: any) {
-    return res.json({ configured: false, message: e?.message });
+    return res.json({ configured: false, message: e?.message, redirectUri });
   }
 };
 
