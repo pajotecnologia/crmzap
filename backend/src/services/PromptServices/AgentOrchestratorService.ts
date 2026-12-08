@@ -81,6 +81,26 @@ function preferGroundedInventoryReply(
   // Inventário: uma bolha só — junta com quebra simples, não \n\n
   return `${grounded}\n${llm}`;
 }
+
+/** Ações de consulta de agenda cujo `message` traz disponibilidade real (CRM + Google Calendar). */
+function isAgendaGroundedActionSlug(slug: string | null | undefined): boolean {
+  const s = String(slug || "")
+    .toLowerCase()
+    .replace(/[_-]/g, "");
+  return s.includes("consultaragenda") || s.includes("verificaragenda");
+}
+
+function preferGroundedAgendaReply(
+  decisionReply: string,
+  actionSlug: string | null | undefined,
+  actionResult?: { success?: boolean; message?: string; data?: unknown }
+): string {
+  if (!actionResult?.success || !isAgendaGroundedActionSlug(actionSlug)) {
+    return decisionReply;
+  }
+  const grounded = String(actionResult.message || "").trim();
+  return grounded || decisionReply;
+}
 import {
   assistantTextImpliesSchedulingOffer,
   userProvidesScheduleDateTime,
@@ -1776,10 +1796,12 @@ export async function runAgentOrchestrator(
   /** Runtime hard-stop: qualquer recusa/adiamento → reply_only + resposta garantida (LLM ou fallback). */
   if (userExpressesSoftDeclineOrDeferral(params.userText)) {
     const slugLower = String(decision.decision.actionSlug || "").toLowerCase();
+    const isAgendaQueryAction = isAgendaGroundedActionSlug(decision.decision.actionSlug);
     const isScheduleAction =
-      slugLower === "agendamento" ||
-      slugLower === "agendar" ||
-      slugLower.includes("agend");
+      !isAgendaQueryAction &&
+      (slugLower === "agendamento" ||
+        slugLower === "agendar" ||
+        slugLower.includes("agend"));
     const lastAsk = lastAssistantText(recentMessages);
     const llmReply = sanitizeAgentCustomerVisibleText(String(decision.reply || "").trim());
     const softFallback = buildSoftDeclineDeferralReply(params.userText);
@@ -1953,10 +1975,19 @@ export async function runAgentOrchestrator(
         transferAuthorized: true
       };
     }
+    const isAgendaQueryAction = isAgendaGroundedActionSlug(decision.decision.actionSlug);
+    if (isAgendaQueryAction) {
+      actionVariables = {
+        ...actionVariables,
+        lastUserMessage: params.userText,
+        customerReply: params.userText
+      };
+    }
     const isScheduleAction =
-      slugLower === "agendamento" ||
-      slugLower === "agendar" ||
-      slugLower.includes("agend");
+      !isAgendaQueryAction &&
+      (slugLower === "agendamento" ||
+        slugLower === "agendar" ||
+        slugLower.includes("agend"));
     if (isScheduleAction) {
       const userDate = userProvidesScheduleDateTime(params.userText);
       const agentOffer = assistantTextImpliesSchedulingOffer(decision.reply || "");
@@ -2165,9 +2196,17 @@ export async function runAgentOrchestrator(
     decision.decision.actionSlug,
     actionResult
   );
+  const groundedAgendaReply = preferGroundedAgendaReply(
+    decision.reply || "",
+    decision.decision.actionSlug,
+    actionResult
+  );
   const replyBase =
     (isInventoryGroundedActionSlug(decision.decision.actionSlug) && actionResult?.success
       ? groundedInventoryReply
+      : "") ||
+    (isAgendaGroundedActionSlug(decision.decision.actionSlug) && actionResult?.success
+      ? groundedAgendaReply
       : "") ||
     decision.reply ||
     (silentAction ? "" : actionResult?.message) ||
@@ -2207,7 +2246,11 @@ export async function runAgentOrchestrator(
     actionConfirmed: actionResult?.success === true
   });
 
-  if (isInventoryGroundedActionSlug(finalDecision.decision.actionSlug) && actionResult?.success) {
+  if (
+    (isInventoryGroundedActionSlug(finalDecision.decision.actionSlug) ||
+      isAgendaGroundedActionSlug(finalDecision.decision.actionSlug)) &&
+    actionResult?.success
+  ) {
     (params.ticket as any).__outboundForceSingleBubble = true;
   }
 

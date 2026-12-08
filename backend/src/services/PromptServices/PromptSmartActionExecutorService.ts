@@ -35,7 +35,10 @@ import {
 } from "../../helpers/formatInventoryAgentReply";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
 import { parseDateTimeFromText } from "../../helpers/parseDateTimeFromText";
-import { findConflictingScheduleSlot } from "../../helpers/scheduleSlotConflict";
+import {
+  findCombinedScheduleConflict,
+  queryAgendaAvailability
+} from "../../helpers/agendaAvailability";
 import {
   assistantTextImpliesTransferToHuman,
   isTransferOfferQuestion,
@@ -1086,22 +1089,44 @@ async function handleCriarContato(
 
 async function handleConsultarAgenda(
   ticket: Ticket,
-  contact: Contact,
+  _contact: Contact,
   variables?: Record<string, unknown>
 ): Promise<ActionExecutionResult> {
-  const date = variables?.date as Date;
-  
-  await CreateLogTicketService({
-    userId: null,
-    ticketId: ticket.id,
-    type: "consultar_agenda"
-  });
-  
-  return {
-    success: true,
-    message: "Consulta de agenda implementada",
-    data: { date }
-  };
+  try {
+    await CreateLogTicketService({
+      userId: null,
+      ticketId: ticket.id,
+      type: "consultar_agenda"
+    });
+  } catch (e) {
+    logger.warn(`[SMART ACTION] Falha ao registrar log consultar_agenda ticket=${ticket.id}`, e);
+  }
+
+  try {
+    const rawText = String(
+      variables?.customerReply ?? variables?.lastUserMessage ?? variables?.query ?? ""
+    ).trim();
+    const availability = await queryAgendaAvailability({
+      companyId: ticket.companyId,
+      targetDate: variables?.date,
+      rawText,
+      slotMinutes: variables?.slotMinutes,
+      workStartHour: variables?.workStartHour,
+      workEndHour: variables?.workEndHour
+    });
+
+    return {
+      success: true,
+      message: availability.message,
+      data: availability
+    };
+  } catch (error) {
+    logger.error("[SMART ACTION] Erro ao consultar agenda:", error);
+    return {
+      success: false,
+      message: "Não foi possível consultar a disponibilidade da agenda no momento."
+    };
+  }
 }
 
 async function handleCriarAtividade(
@@ -1357,16 +1382,20 @@ async function handleAgendamento(
       };
     }
     const slotMinutes = resolveMeetingSlotMinutes(variables);
-    const conflict = await findConflictingScheduleSlot(
+    const conflictResult = await findCombinedScheduleConflict(
       ticket.companyId,
       date,
       slotMinutes
     );
-    if (conflict) {
+    if (conflictResult.conflict) {
       return {
         success: false,
         message:
-          "Esse horário já está ocupado no calendário. Envie outro dia ou horário disponível."
+          "Esse horário já está ocupado no calendário. Envie outro dia ou horário disponível.",
+        data: {
+          conflictSource: conflictResult.source,
+          conflictSummary: conflictResult.summary
+        }
       };
     }
     const pastMessages = await Message.findAll({
