@@ -36,6 +36,10 @@
     <link rel="shortcut icon" href="%PUBLIC_URL%/favicon.png">
     <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
     <script src="%PUBLIC_URL%/env-config.js"></script>
+    <meta
+      name="description"
+      content="PjZap — Plataforma de atendimento WhatsApp, CRM, agendamentos e automação com integração ao Google Calendário."
+    />
     <meta name="theme-color" content="#3b82f6" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -135,7 +139,17 @@
   </head>
 
   <body>
-    <div id="root"></div>
-    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root">
+      <main style="max-width:680px;margin:48px auto;padding:24px;font-family:Inter,Arial,sans-serif;color:#1e293b;">
+        <h1>PjZap — CRM e Atendimento Inteligente</h1>
+        <p>Plataforma multiempresa de atendimento, CRM, agendamentos e automação integrada ao Google Calendário.</p>
+        <p style="margin-top:16px;">
+          <a href="/login">Entrar</a> •
+          <a href="/privacidade">Política de Privacidade</a> •
+          <a href="/termos">Termos de Serviço</a>
+        </p>
+      </main>
+    </div>
+    <noscript>Ative o JavaScript para utilizar o painel completo do PjZap. <a href="/privacidade">Política de Privacidade</a> | <a href="/termos">Termos de Serviço</a></noscript>
   </body>
 </html>

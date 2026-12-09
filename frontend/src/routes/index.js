@@ -79,6 +79,8 @@ import EmailPage from "../pages/EmailPage/";
 import WhatsappDashboard from "../pages/WhatsappDashboard/";
 import LeadsConvertidos from "../pages/LeadsConvertidos/";
 import useCompanyFeatureFlags from "../hooks/useCompanyFeatureFlags";
+import PrivacyPolicy from "../pages/Legal/PrivacyPolicy";
+import TermsOfService from "../pages/Legal/TermsOfService";
 
 const RoutesContent = () => {
   const [showCampaigns, setShowCampaigns] = useState(false);
@@ -166,6 +168,10 @@ const RoutesContent = () => {
         <Route exact path="/teste-gratis" component={TesteGratis} title="Teste grátis" allowWhenAuth />
         <Route exact path="/register/teste-gratis" component={RegisterTesteGratis} title="Cadastro teste grátis" allowWhenAuth />
         <Route exact path="/white-label" component={RegisterWhiteLabel} title="White Label" allowWhenAuth />
+        <Route exact path="/privacidade" component={PrivacyPolicy} title="Política de Privacidade" allowWhenAuth />
+        <Route exact path="/privacy" component={PrivacyPolicy} title="Privacy Policy" allowWhenAuth />
+        <Route exact path="/termos" component={TermsOfService} title="Termos de Serviço" allowWhenAuth />
+        <Route exact path="/terms" component={TermsOfService} title="Terms of Service" allowWhenAuth />
         <WhatsAppsProvider>
           <CampaignSendingProvider>
           <LoggedInLayout hideMenu={isCompanyExpired()}>

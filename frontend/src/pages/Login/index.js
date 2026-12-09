@@ -606,6 +606,36 @@ const Login = () => {
                             )}
                             </div>
                         </form>
+                        <div
+                            style={{
+                                marginTop: 18,
+                                textAlign: "center",
+                                fontSize: 12,
+                                color: "rgba(255, 255, 255, 0.72)",
+                                display: "flex",
+                                justifyContent: "center",
+                                gap: 14,
+                                flexWrap: "wrap",
+                            }}
+                        >
+                            <a
+                                href="/privacidade"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: "rgba(255, 255, 255, 0.85)", textDecoration: "underline" }}
+                            >
+                                Política de Privacidade
+                            </a>
+                            <span>•</span>
+                            <a
+                                href="/termos"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: "rgba(255, 255, 255, 0.85)", textDecoration: "underline" }}
+                            >
+                                Termos de Serviço
+                            </a>
+                        </div>
                     </div>
                 </div>
             </div>
