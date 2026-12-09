@@ -1110,7 +1110,7 @@ async function handleConsultarAgenda(
       companyId: ticket.companyId,
       targetDate: variables?.date,
       rawText,
-      slotMinutes: variables?.slotMinutes,
+      slotMinutes: resolveMeetingSlotMinutes(variables),
       workStartHour: variables?.workStartHour,
       workEndHour: variables?.workEndHour
     });

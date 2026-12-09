@@ -293,7 +293,13 @@ export const ACTION_PRESET_DEFS: ActionPresetDef[] = [
       "quando pode",
       "que horas tem",
       "tem amanhã",
-      "tem hoje"
+      "tem hoje",
+      "de manhã",
+      "à tarde",
+      "à noite",
+      "essa semana",
+      "semana que vem",
+      "próximos dias"
     ]
   },
   {

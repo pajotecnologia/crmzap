@@ -241,4 +241,111 @@ describe("agendaAvailability (CRM + Google Calendar)", () => {
     expect(res.availableRanges).toEqual([{ start: "15:30", end: "18:00" }]);
     expect(res.suggestedTimes[0]).toBe("15:30");
   });
+
+  it("queryAgendaAvailability verifica período da tarde ocupado no Google e sugere manhã livre", async () => {
+    mockListGoogleCalendarEventsForCompany.mockResolvedValue({
+      connected: true,
+      events: [
+        {
+          id: "gcal-afternoon",
+          summary: "Bloqueio Tarde",
+          description: "",
+          location: "",
+          htmlLink: "",
+          start: "2026-12-15T12:00:00-03:00",
+          end: "2026-12-15T18:00:00-03:00",
+          allDay: false,
+          status: "confirmed"
+        }
+      ]
+    });
+
+    const res = await queryAgendaAvailability({
+      companyId: 1,
+      rawText: "tem vaga dia 15/12 à tarde?",
+      now: new Date("2026-12-10T09:00:00-03:00")
+    });
+
+    expect(res.requestedPeriod).toContain("tarde");
+    expect(res.requestedPeriodAvailable).toBe(false);
+    expect(res.availableRanges).toEqual([]);
+    expect(res.message).toContain("não há horários disponíveis");
+    expect(res.message).toContain("08:00 às 12:00");
+  });
+
+  it("queryAgendaAvailability aceita período da noite e intervalo explícito das 13h às 16h", async () => {
+    mockListGoogleCalendarEventsForCompany.mockResolvedValue({
+      connected: true,
+      events: [
+        {
+          id: "gcal-night-busy",
+          summary: "Aula",
+          description: "",
+          location: "",
+          htmlLink: "",
+          start: "2026-12-15T19:00:00-03:00",
+          end: "2026-12-15T20:00:00-03:00",
+          allDay: false,
+          status: "confirmed"
+        }
+      ]
+    });
+
+    const nightRes = await queryAgendaAvailability({
+      companyId: 1,
+      rawText: "tem horário dia 15/12 à noite?",
+      now: new Date("2026-12-10T09:00:00-03:00")
+    });
+
+    expect(nightRes.requestedPeriod).toContain("noite");
+    expect(nightRes.requestedPeriodAvailable).toBe(true);
+    expect(nightRes.availableRanges).toEqual([
+      { start: "18:00", end: "19:00" },
+      { start: "20:00", end: "22:00" }
+    ]);
+
+    const rangeRes = await queryAgendaAvailability({
+      companyId: 1,
+      rawText: "tem vaga dia 15/12 das 13h às 16h?",
+      now: new Date("2026-12-10T09:00:00-03:00")
+    });
+
+    expect(rangeRes.requestedTime).toBeNull();
+    expect(rangeRes.requestedPeriod).toBe("das 13:00 às 16:00");
+    expect(rangeRes.requestedPeriodAvailable).toBe(true);
+    expect(rangeRes.availableRanges).toEqual([{ start: "13:00", end: "16:00" }]);
+  });
+
+  it("queryAgendaAvailability analisa intervalo de vários dias com turno específico", async () => {
+    mockListGoogleCalendarEventsForCompany.mockResolvedValue({
+      connected: true,
+      events: [
+        {
+          id: "gcal-day15-allday",
+          summary: "Congresso",
+          description: "",
+          location: "",
+          htmlLink: "",
+          start: "2026-12-15",
+          end: "2026-12-16",
+          allDay: true,
+          status: "confirmed"
+        }
+      ]
+    });
+
+    const res = await queryAgendaAvailability({
+      companyId: 1,
+      rawText: "tem disponibilidade de 15/12 a 17/12 à tarde?",
+      now: new Date("2026-12-10T09:00:00-03:00")
+    });
+
+    expect(res.isMultiDay).toBe(true);
+    expect(res.requestedPeriodAvailable).toBe(true);
+    expect(res.days?.length).toBe(3);
+    expect(res.days?.[0].periodAvailableRanges).toEqual([]);
+    expect(res.days?.[1].periodAvailableRanges).toEqual([{ start: "12:00", end: "18:00" }]);
+    expect(res.message).toContain("16/12");
+    expect(res.message).toContain("17/12");
+  });
 });

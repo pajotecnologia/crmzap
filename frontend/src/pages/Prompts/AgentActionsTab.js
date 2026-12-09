@@ -517,6 +517,7 @@ function selectedPatternCount(selected, suggestions) {
 }
 
 const PRIMARY_PRESET_SLUGS = [
+  "consultaragenda",
   "agendamento",
   "transferirchamado",
   "enviarlink",
@@ -578,6 +579,8 @@ function cleanActionVariables(action, form) {
   setNumOrDelete("responsibleId");
   setNumOrDelete("pipelineId");
   setNumOrDelete("inventoryId");
+  setNumOrDelete("workStartHour");
+  setNumOrDelete("workEndHour");
   if (form.meetingDurationMinutes) {
     const mins = Number(form.meetingDurationMinutes);
     if (Number.isFinite(mins) && mins > 0) {
@@ -775,6 +778,8 @@ function ActionConfigDialog({
           : vars.slotMinutes != null
             ? String(vars.slotMinutes)
             : "60",
+      workStartHour: vars.workStartHour != null ? String(vars.workStartHour) : "8",
+      workEndHour: vars.workEndHour != null ? String(vars.workEndHour) : "18",
       ...slotValues
     });
     setActiveTab(0);
@@ -993,6 +998,40 @@ function ActionConfigDialog({
                   <MenuItem value="60">1 hora</MenuItem>
                   <MenuItem value="90">1h 30min</MenuItem>
                   <MenuItem value="120">2 horas</MenuItem>
+                </TextField>
+                <TextField
+                  select
+                  label="Início do expediente"
+                  value={paramForm.workStartHour ?? "8"}
+                  onChange={updateParam("workStartHour")}
+                  variant="outlined"
+                  size="small"
+                  className={classes.formField}
+                  InputLabelProps={inputLabelProps}
+                  inputProps={inputPropsStyle}
+                >
+                  {[6, 7, 8, 9, 10, 11, 12].map((h) => (
+                    <MenuItem key={h} value={String(h)}>
+                      {String(h).padStart(2, "0")}:00
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  select
+                  label="Fim do expediente"
+                  value={paramForm.workEndHour ?? "18"}
+                  onChange={updateParam("workEndHour")}
+                  variant="outlined"
+                  size="small"
+                  className={classes.formField}
+                  InputLabelProps={inputLabelProps}
+                  inputProps={inputPropsStyle}
+                >
+                  {[16, 17, 18, 19, 20, 21, 22, 23].map((h) => (
+                    <MenuItem key={h} value={String(h)}>
+                      {String(h).padStart(2, "0")}:00
+                    </MenuItem>
+                  ))}
                 </TextField>
               </div>
             </Box>
