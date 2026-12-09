@@ -661,6 +661,32 @@
   color: #fff;
   text-decoration: none;
 }
+.google-sync-panel__error {
+  font-size: 10px;
+  line-height: 1.35;
+  color: #dc2626;
+  margin: 0 0 6px;
+}
+.google-sync-panel__refresh {
+  margin-top: 6px;
+  width: 100%;
+  border: 1px solid rgba(66, 133, 244, 0.35);
+  background: rgba(66, 133, 244, 0.08);
+  color: #1a73e8;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.google-sync-panel__refresh:hover:not(:disabled) {
+  background: rgba(66, 133, 244, 0.16);
+}
+.google-sync-panel__refresh:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
 
 .schedules-page[data-theme="dark"] .google-sync-panel {
   background: rgba(44, 44, 46, 0.72);

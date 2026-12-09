@@ -1,5 +1,5 @@
 // Re-saved
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { makeStyles, useTheme } from "@material-ui/core/styles";
 import {
   List as ListIcon,
@@ -37,6 +37,7 @@ import {
 import Table from "../../components/ResponsiveTable";
 import Autocomplete from "@material-ui/lab/Autocomplete";
 import api from "../../services/api";
+import { listSchedulesCalendarEvents } from "../../services/googleWorkspaceService";
 
 import { Calendar, momentLocalizer } from 'react-big-calendar';
 import moment from 'moment';
@@ -216,6 +217,54 @@ const ActivitiesList = ({ activities }) => {
 const ActivitiesCalendar = ({ activities, onCreate }) => {
   const theme = useTheme();
   const [selectedDate, setSelectedDate] = useState(new Date());
+  const [googleEvents, setGoogleEvents] = useState([]);
+  const [calendarRange, setCalendarRange] = useState(() => {
+    const m = moment();
+    return {
+      start: m.clone().startOf("month").subtract(7, "days").toDate(),
+      end: m.clone().endOf("month").add(14, "days").toDate()
+    };
+  });
+
+  const fetchGoogleEvents = useCallback(async () => {
+    try {
+      const data = await listSchedulesCalendarEvents({
+        timeMin: calendarRange.start.toISOString(),
+        timeMax: calendarRange.end.toISOString()
+      });
+      if (!data?.connected) {
+        setGoogleEvents([]);
+        return;
+      }
+      setGoogleEvents(Array.isArray(data?.events) ? data.events : []);
+    } catch {
+      // Silencioso para não interromper o calendário de atividades
+    }
+  }, [calendarRange]);
+
+  useEffect(() => {
+    fetchGoogleEvents();
+  }, [fetchGoogleEvents]);
+
+  useEffect(() => {
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchGoogleEvents();
+      }
+    };
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchGoogleEvents();
+      }
+    }, 20000);
+    return () => {
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      clearInterval(intervalId);
+    };
+  }, [fetchGoogleEvents]);
   const calPaperBg =
     theme.palette.type === "dark"
       ? theme.palette.dashboardCard || "#353538"
@@ -270,15 +319,42 @@ const ActivitiesCalendar = ({ activities, onCreate }) => {
     );
   };
   const events = useMemo(() => {
-    return activities.map(a => ({
+    const linkedIds = new Set();
+    activities.forEach(a => {
+      const m = String(a?.description || "").match(/\[google-calendar:([^\]]+)\]/);
+      if (m && m[1]) linkedIds.add(m[1]);
+    });
+    const crmEvents = activities.map(a => ({
       title: a.title,
       start: new Date(a.date),
       end: new Date(a.dateEnd || a.date),
       allDay: true,
       resource: a
     }));
-  }, [activities]);
+    const gcalEvents = googleEvents
+      .filter(ev => !ev?.id || !linkedIds.has(String(ev.id)))
+      .map(ev => ({
+        title: ev.summary || "(Sem título)",
+        start: new Date(ev.start),
+        end: new Date(ev.end),
+        allDay: Boolean(ev.allDay),
+        resource: { ...ev, kind: "google-calendar" }
+      }));
+    return [...gcalEvents, ...crmEvents];
+  }, [activities, googleEvents]);
   const eventPropGetter = (event) => {
+    if (event?.resource?.kind === "google-calendar") {
+      return {
+        style: {
+          backgroundColor: "#E8F0FE",
+          border: "1px solid #4285F4",
+          color: "#174EA6",
+          borderRadius: 10,
+          padding: "6px 8px",
+          fontSize: 12
+        }
+      };
+    }
     const now = new Date();
     const start = new Date(event.start);
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -312,6 +388,18 @@ const ActivitiesCalendar = ({ activities, onCreate }) => {
               endAccessor="end"
               eventPropGetter={eventPropGetter}
               selectable
+              onNavigate={(date) => {
+                const m = moment(date);
+                setCalendarRange({
+                  start: m.clone().startOf("month").subtract(7, "days").toDate(),
+                  end: m.clone().endOf("month").add(14, "days").toDate()
+                });
+              }}
+              onSelectEvent={(evt) => {
+                if (evt?.resource?.kind === "google-calendar" && evt?.resource?.htmlLink) {
+                  window.open(evt.resource.htmlLink, "_blank", "noopener,noreferrer");
+                }
+              }}
               onSelectSlot={(slot) => {
                 setSelectedDate(slot.start);
                 onCreate && onCreate();

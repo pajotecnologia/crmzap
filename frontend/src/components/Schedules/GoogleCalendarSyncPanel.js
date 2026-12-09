@@ -7,6 +7,9 @@ export default function GoogleCalendarSyncPanel({
   accountEmail,
   showGoogleCalendar,
   onToggleShow,
+  onSyncNow,
+  syncing = false,
+  error = "",
   eventCount = 0,
   isDark = false,
 }) {
@@ -36,13 +39,20 @@ export default function GoogleCalendarSyncPanel({
             {accountEmail}
           </p>
           <p className="google-sync-panel__desc">
-            Sincronize atividades e veja eventos do Google no calendário.
+            Eventos do Google Calendar aparecem automaticamente aqui e atualizam ao voltar para a aba.
           </p>
+          {error ? (
+            <p className="google-sync-panel__error">{error}</p>
+          ) : null}
           {eventCount > 0 ? (
             <p className="google-sync-panel__meta">
-              {eventCount} evento{eventCount !== 1 ? "s" : ""} Google neste período
+              {eventCount} evento{eventCount !== 1 ? "s" : ""} do Google neste período
             </p>
-          ) : null}
+          ) : (
+            <p className="google-sync-panel__meta">
+              Nenhum evento avulso do Google neste período
+            </p>
+          )}
           <label className="google-sync-panel__switch-row">
             <span>Exibir eventos Google</span>
             <span className="google-sync-panel__switch">
@@ -54,12 +64,25 @@ export default function GoogleCalendarSyncPanel({
               <span className="google-sync-panel__switch-slider" />
             </span>
           </label>
+          {typeof onSyncNow === "function" ? (
+            <button
+              type="button"
+              className="google-sync-panel__refresh"
+              onClick={onSyncNow}
+              disabled={syncing}
+            >
+              {syncing ? "Sincronizando..." : "Sincronizar agora"}
+            </button>
+          ) : null}
         </>
       ) : (
         <>
           <p className="google-sync-panel__desc">
             Conecte para sincronizar sua agenda Google aqui.
           </p>
+          {error ? (
+            <p className="google-sync-panel__error">{error}</p>
+          ) : null}
           <RouterLink
             to="/connections/google-calendar/manage"
             className="google-sync-panel__cta"

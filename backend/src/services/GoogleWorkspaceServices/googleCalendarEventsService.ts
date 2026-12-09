@@ -17,21 +17,42 @@ export type GoogleCalendarEventDto = {
   allDay: boolean;
 };
 
-function parseEventTimes(ev: {
+const ALL_DAY_TZ_OFFSET = "-03:00";
+
+export function parseEventTimes(ev: {
   start?: { dateTime?: string; date?: string };
   end?: { dateTime?: string; date?: string };
 }): { start: string; end: string; allDay: boolean } {
   const startRaw = ev.start?.dateTime || ev.start?.date;
   const endRaw = ev.end?.dateTime || ev.end?.date;
   const allDay = Boolean(ev.start?.date && !ev.start?.dateTime);
-  const start = startRaw ? new Date(startRaw).toISOString() : new Date().toISOString();
-  let end = endRaw ? new Date(endRaw).toISOString() : start;
-  if (allDay && startRaw && !endRaw) {
-    const d = new Date(startRaw);
-    d.setHours(23, 59, 59, 999);
-    end = d.toISOString();
+
+  const parseValue = (raw?: string): Date | null => {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return new Date(`${trimmed}T00:00:00${ALL_DAY_TZ_OFFSET}`);
+    }
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  };
+
+  const startDate = parseValue(startRaw) || new Date();
+  let endDate = parseValue(endRaw);
+
+  if (allDay) {
+    if (!endDate || endDate.getTime() <= startDate.getTime()) {
+      endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000);
+    }
+  } else if (!endDate || endDate.getTime() <= startDate.getTime()) {
+    endDate = new Date(startDate.getTime() + 30 * 60 * 1000);
   }
-  return { start, end, allDay };
+
+  return {
+    start: startDate.toISOString(),
+    end: endDate.toISOString(),
+    allDay
+  };
 }
 
 export async function resolveGoogleCalendarConnection(

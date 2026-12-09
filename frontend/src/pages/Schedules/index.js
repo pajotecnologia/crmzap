@@ -300,6 +300,8 @@ const Schedules = () => {
     connected: false,
     accountEmail: "",
   });
+  const [syncingGoogleCalendar, setSyncingGoogleCalendar] = useState(false);
+  const [googleCalendarError, setGoogleCalendarError] = useState("");
   const [showGoogleCalendar, setShowGoogleCalendar] = useState(() => {
     return !isFreeTrialUser(JSON.parse(localStorage.getItem("user") || "null"));
   });
@@ -311,10 +313,10 @@ const Schedules = () => {
   }, [isTrial]);
   const [calendarNow, setCalendarNow] = useState(() => Date.now());
   const [calendarRange, setCalendarRange] = useState(() => {
-    const now = new Date();
+    const m = moment();
     return {
-      start: new Date(now.getFullYear(), now.getMonth(), 1),
-      end: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59),
+      start: m.clone().startOf("month").subtract(7, "days").toDate(),
+      end: m.clone().endOf("month").add(14, "days").toDate(),
     };
   });
 
@@ -567,21 +569,24 @@ const Schedules = () => {
       setGoogleCalendarEvents([]);
       return;
     }
+    setSyncingGoogleCalendar(true);
     try {
       const { start, end } = calendarRange;
       const data = await listSchedulesCalendarEvents({
         timeMin: start.toISOString(),
         timeMax: end.toISOString(),
       });
+      setGoogleCalendarError("");
       setGoogleCalendarMeta({
         connected: Boolean(data?.connected),
         accountEmail: data?.accountEmail || "",
         connectionId: data?.connectionId,
       });
       const mapped = (data?.events || []).map((ev) => ({
-        title: ev.summary,
+        title: ev.summary || "(Sem título)",
         start: new Date(ev.start),
         end: new Date(ev.end),
+        allDay: Boolean(ev.allDay),
         resource: {
           kind: "google-calendar",
           ...ev,
@@ -590,9 +595,14 @@ const Schedules = () => {
         },
       }));
       setGoogleCalendarEvents(mapped);
-    } catch {
-      setGoogleCalendarEvents([]);
-      setGoogleCalendarMeta({ connected: false, accountEmail: "" });
+    } catch (err) {
+      setGoogleCalendarError(
+        err?.response?.data?.error ||
+          err?.message ||
+          "Falha ao atualizar eventos do Google Agenda."
+      );
+    } finally {
+      setSyncingGoogleCalendar(false);
     }
   }, [calendarRange, showGoogleCalendar]);
 
@@ -600,11 +610,53 @@ const Schedules = () => {
     fetchGoogleCalendarEvents();
   }, [fetchGoogleCalendarEvents]);
 
+  // Atualiza automaticamente ao retornar para a aba e em segundo plano a cada 20s
+  useEffect(() => {
+    if (!showGoogleCalendar) return undefined;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchGoogleCalendarEvents();
+      }
+    };
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchGoogleCalendarEvents();
+      }
+    }, 20000);
+    return () => {
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      clearInterval(intervalId);
+    };
+  }, [fetchGoogleCalendarEvents, showGoogleCalendar]);
+
+  const linkedGoogleEventIds = useMemo(() => {
+    const ids = new Set();
+    const extract = (text) => {
+      if (!text) return;
+      const m = String(text).match(/\[google-calendar:([^\]]+)\]/);
+      if (m && m[1]) ids.add(m[1]);
+    };
+    schedules.forEach((s) => extract(s?.body));
+    visibleActivities.forEach((a) => extract(a?.description));
+    return ids;
+  }, [schedules, visibleActivities]);
+
+  const visibleGoogleCalendarEvents = useMemo(
+    () =>
+      googleCalendarEvents.filter(
+        (evt) => !evt?.resource?.id || !linkedGoogleEventIds.has(String(evt.resource.id))
+      ),
+    [googleCalendarEvents, linkedGoogleEventIds]
+  );
+
   const handleCalendarNavigate = useCallback((date) => {
     const m = moment(date);
     setCalendarRange({
       start: m.clone().startOf("month").subtract(7, "days").toDate(),
-      end: m.clone().endOf("month").add(7, "days").toDate(),
+      end: m.clone().endOf("month").add(14, "days").toDate(),
     });
   }, []);
 
@@ -813,7 +865,7 @@ const Schedules = () => {
                     handleOpenEventDrawer(slot.start);
                   }}
                   events={[
-                    ...(showGoogleCalendar ? googleCalendarEvents : []),
+                    ...(showGoogleCalendar ? visibleGoogleCalendarEvents : []),
                     ...schedules.map((schedule) => {
                       const slotMins = extractScheduleSlotMinutes(schedule.body) || 60;
                       const start = new Date(schedule.sendAt);
@@ -869,7 +921,10 @@ const Schedules = () => {
                     accountEmail={googleCalendarMeta.accountEmail}
                     showGoogleCalendar={showGoogleCalendar}
                     onToggleShow={setShowGoogleCalendar}
-                    eventCount={googleCalendarEvents.length}
+                    onSyncNow={fetchGoogleCalendarEvents}
+                    syncing={syncingGoogleCalendar}
+                    error={googleCalendarError}
+                    eventCount={visibleGoogleCalendarEvents.length}
                     isDark={muiTheme.palette.type === "dark"}
                   />
                 )}
