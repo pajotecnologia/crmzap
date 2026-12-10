@@ -261,6 +261,17 @@ const CreateWhatsAppService = async ({
     }
   }
 
+  const toFkInt = (val: unknown): number | null => {
+    if (val === "" || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+  };
+  const toNullableInt = (val: unknown): number | null => {
+    if (val === "" || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.floor(n) : null;
+  };
+
   const whatsapp = await Whatsapp.create(
     {
       name,
@@ -280,33 +291,39 @@ const CreateWhatsAppService = async ({
       facebookUserToken,
       facebookPageUserId,
       tokenMeta,
-      maxUseBotQueues,
+      maxUseBotQueues: toNullableInt(maxUseBotQueues) ?? 3,
       timeUseBotQueues,
       expiresTicket,
       allowGroup,
-      timeSendQueue,
-      sendIdQueue,
+      timeSendQueue: toNullableInt(timeSendQueue) ?? 0,
+      sendIdQueue: toFkInt(sendIdQueue),
       timeInactiveMessage,
       inactiveMessage,
-      maxUseBotQueuesNPS,
-      expiresTicketNPS,
+      maxUseBotQueuesNPS: toNullableInt(maxUseBotQueuesNPS) ?? 3,
+      expiresTicketNPS: toNullableInt(expiresTicketNPS) ?? 0,
       whenExpiresTicket,
       expiresInactiveMessage,
       groupAsTicket,
-      importOldMessages,
-      importRecentMessages,
-      closedTicketsPostImported,
-      importOldMessagesGroups,
-      timeCreateNewTicket,
-      integrationId,
-      integrationTypeId,
+      importOldMessages: importOldMessages || null,
+      importRecentMessages: importRecentMessages || null,
+      closedTicketsPostImported:
+        closedTicketsPostImported === undefined || closedTicketsPostImported === null
+          ? null
+          : Boolean(closedTicketsPostImported),
+      importOldMessagesGroups:
+        importOldMessagesGroups === undefined || importOldMessagesGroups === null
+          ? null
+          : Boolean(importOldMessagesGroups),
+      timeCreateNewTicket: toNullableInt(timeCreateNewTicket),
+      integrationId: toFkInt(integrationId),
+      integrationTypeId: toFkInt(integrationTypeId),
       schedules,
-      promptId: agentFields.promptId,
-      anthropicMultiAgentId: agentFields.anthropicMultiAgentId,
+      promptId: toFkInt(agentFields.promptId),
+      anthropicMultiAgentId: toFkInt(agentFields.anthropicMultiAgentId),
       collectiveVacationEnd,
       collectiveVacationMessage,
       collectiveVacationStart,
-      queueIdImportMessages,
+      queueIdImportMessages: toFkInt(queueIdImportMessages),
       phone_number_id,
       waba_id,
       // Se send_token vier vazio e token vier preenchido, usa token para send_token
@@ -314,15 +331,15 @@ const CreateWhatsAppService = async ({
       business_id,
       phone_number,
       waba_webhook,
-      flowIdNotPhrase,
-      flowIdWelcome,
-      flowIdInactiveTime,
-      flowInactiveTime,
-      maxUseInactiveTime,
+      flowIdNotPhrase: toFkInt(flowIdNotPhrase),
+      flowIdWelcome: toFkInt(flowIdWelcome),
+      flowIdInactiveTime: toFkInt(flowIdInactiveTime),
+      flowInactiveTime: toNullableInt(flowInactiveTime),
+      maxUseInactiveTime: toNullableInt(maxUseInactiveTime) ?? 1,
       color,
-      timeToReturnQueue,
-      timeAwaitActiveFlowId,
-      timeAwaitActiveFlow,
+      timeToReturnQueue: toNullableInt(timeToReturnQueue),
+      timeAwaitActiveFlowId: toFkInt(timeAwaitActiveFlowId),
+      timeAwaitActiveFlow: toNullableInt(timeAwaitActiveFlow),
       triggerIntegrationOnClose,
       wavoip,
       agentDisabled,

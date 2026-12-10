@@ -502,7 +502,7 @@ const WhatsAppModal = ({
     groupAsTicket: "disabled",
     timeUseBotQueues: "0",
     timeSendQueue: "0",
-    sendIdQueue: 0,
+    sendIdQueue: null,
     expiresTicketNPS: "0",
     expiresInactiveMessage: "",
     timeInactiveMessage: "",
@@ -514,7 +514,7 @@ const WhatsAppModal = ({
     importRecentMessages: "",
     importOldMessages: "",
     importOldMessagesGroups: "",
-    integrationId: "",
+    integrationId: null,
     collectiveVacationEnd: "",
     collectiveVacationStart: "",
     collectiveVacationMessage: "",
@@ -938,25 +938,32 @@ const WhatsAppModal = ({
 
     const agentFields = parseConnectionAgentValueForSave(selectedPrompt);
 
+    const toFkOrNull = (v) => {
+      const n = Number(v);
+      return v !== "" && v !== null && v !== undefined && Number.isFinite(n) && n > 0 ? n : null;
+    };
+
     const queuesEnabled = values.queuesEnabled !== false;
     const whatsappData = {
       ...values,
       queuesEnabled,
-      flowIdWelcome: flowIdWelcome ? flowIdWelcome : null,
-      flowIdInactiveTime: flowIdInactiveTime ? flowIdInactiveTime : null,
-      flowIdNotPhrase: flowIdNotPhrase ? flowIdNotPhrase : null,
-      timeAwaitActiveFlowId: timeAwaitActiveFlowId
-        ? timeAwaitActiveFlowId
-        : null,
+      sendIdQueue: toFkOrNull(values.sendIdQueue),
+      integrationId: toFkOrNull(values.integrationId),
+      integrationTypeId: triggerIntegrationOnClose ? toFkOrNull(integrationTypeId) : null,
+      queueIdImportMessages: toFkOrNull(values.queueIdImportMessages),
+      flowIdWelcome: toFkOrNull(flowIdWelcome),
+      flowIdInactiveTime: toFkOrNull(flowIdInactiveTime),
+      flowIdNotPhrase: toFkOrNull(flowIdNotPhrase),
+      timeAwaitActiveFlowId: toFkOrNull(timeAwaitActiveFlowId),
       // Modo Simples: backend resolve a fila sistema; não enviar seleção de Filas.
       queueIds: queuesEnabled ? selectedQueueIds : [],
-      importOldMessages: enableImportMessage ? importOldMessages : null,
-      importRecentMessages: enableImportMessage ? importRecentMessages : null,
+      importOldMessages: enableImportMessage && importOldMessages ? importOldMessages : null,
+      importRecentMessages: enableImportMessage && importRecentMessages ? importRecentMessages : null,
       importOldMessagesGroups: importOldMessagesGroups
-        ? importOldMessagesGroups
+        ? Boolean(importOldMessagesGroups)
         : null,
       closedTicketsPostImported: closedTicketsPostImported
-        ? closedTicketsPostImported
+        ? Boolean(closedTicketsPostImported)
         : null,
       token: autoToken ? autoToken : null,
       schedules,
@@ -965,7 +972,6 @@ const WhatsAppModal = ({
       channel,
       isOficial: channel === "whatsapp_oficial" || isOficial,
       triggerIntegrationOnClose: triggerIntegrationOnClose,
-      integrationTypeId: triggerIntegrationOnClose ? integrationTypeId : null,
       color: values.color ? values.color : getRandomHexColor(),
       wavoip: values.wavoip ? values.wavoip : null,
     };

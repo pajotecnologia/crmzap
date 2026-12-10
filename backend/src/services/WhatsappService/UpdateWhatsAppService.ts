@@ -230,6 +230,17 @@ const UpdateWhatsAppService = async ({
       ? Boolean(importInstagramAccountMessages)
       : hadImportIg;
 
+  const toFkInt = (val: unknown): number | null => {
+    if (val === "" || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+  };
+  const toNullableInt = (val: unknown): number | null => {
+    if (val === "" || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.floor(n) : null;
+  };
+
   await whatsapp.update({
     name,
     status,
@@ -241,47 +252,53 @@ const UpdateWhatsAppService = async ({
     companyId,
     token: token || send_token,
     send_token: send_token || token,
-    maxUseBotQueues: maxUseBotQueues || 0,
+    maxUseBotQueues: toNullableInt(maxUseBotQueues) ?? 0,
     timeUseBotQueues: timeUseBotQueues || 0,
     expiresTicket: expiresTicket || 0,
     allowGroup,
-    timeSendQueue,
-    sendIdQueue,
+    timeSendQueue: toNullableInt(timeSendQueue) ?? 0,
+    sendIdQueue: toFkInt(sendIdQueue),
     timeInactiveMessage,
     inactiveMessage,
     ratingMessage,
-    maxUseBotQueuesNPS,
-    expiresTicketNPS,
+    maxUseBotQueuesNPS: toNullableInt(maxUseBotQueuesNPS),
+    expiresTicketNPS: toNullableInt(expiresTicketNPS) ?? 0,
     whenExpiresTicket,
     expiresInactiveMessage,
     groupAsTicket,
-    importOldMessages,
-    importRecentMessages,
-    closedTicketsPostImported,
-    importOldMessagesGroups,
-    timeCreateNewTicket,
-    integrationId,
-    integrationTypeId,
+    importOldMessages: importOldMessages || null,
+    importRecentMessages: importRecentMessages || null,
+    closedTicketsPostImported:
+      closedTicketsPostImported === undefined || closedTicketsPostImported === null
+        ? null
+        : Boolean(closedTicketsPostImported),
+    importOldMessagesGroups:
+      importOldMessagesGroups === undefined || importOldMessagesGroups === null
+        ? null
+        : Boolean(importOldMessagesGroups),
+    timeCreateNewTicket: toNullableInt(timeCreateNewTicket),
+    integrationId: toFkInt(integrationId),
+    integrationTypeId: toFkInt(integrationTypeId),
     schedules,
-    promptId: agentFields.promptId,
-    anthropicMultiAgentId: agentFields.anthropicMultiAgentId,
+    promptId: toFkInt(agentFields.promptId),
+    anthropicMultiAgentId: toFkInt(agentFields.anthropicMultiAgentId),
     collectiveVacationEnd,
     collectiveVacationMessage,
     collectiveVacationStart,
-    queueIdImportMessages,
-    flowIdNotPhrase,
-    flowIdWelcome,
-    flowIdInactiveTime,
-    flowInactiveTime,
-    maxUseInactiveTime,
+    queueIdImportMessages: toFkInt(queueIdImportMessages),
+    flowIdNotPhrase: toFkInt(flowIdNotPhrase),
+    flowIdWelcome: toFkInt(flowIdWelcome),
+    flowIdInactiveTime: toFkInt(flowIdInactiveTime),
+    flowInactiveTime: toNullableInt(flowInactiveTime),
+    maxUseInactiveTime: toNullableInt(maxUseInactiveTime),
     color,
     phone_number_id,
     waba_id,
     business_id,
     phone_number,
-    timeToReturnQueue,
-    timeAwaitActiveFlowId,
-    timeAwaitActiveFlow,
+    timeToReturnQueue: toNullableInt(timeToReturnQueue),
+    timeAwaitActiveFlowId: toFkInt(timeAwaitActiveFlowId),
+    timeAwaitActiveFlow: toNullableInt(timeAwaitActiveFlow),
     triggerIntegrationOnClose,
     wavoip,
     agentDisabled,

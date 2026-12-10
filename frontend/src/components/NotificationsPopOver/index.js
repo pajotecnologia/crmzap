@@ -631,7 +631,7 @@ const NotificationsPopOver = ({
 
 	const browserNotification = () => {
 		const numbers = "⓿➊➋➌➍➎➏➐➑➒➓⓫⓬⓭⓮⓯⓰⓱⓲⓳⓴";
-		const currentAppName = theme.appName || localStorage.getItem("appName") || "PjzZAp";
+		const currentAppName = theme.appName || localStorage.getItem("appName") || "PjZAP";
 		if (badgeCount > 0) {
 			if (badgeCount < 21) {
 				document.title = numbers.substring(badgeCount, badgeCount + 1) + " - " + currentAppName;

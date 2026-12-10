@@ -1150,7 +1150,7 @@ const AppThemeRoot = ({ children }) => {
           let fT = pickVal(rows, "appLogoTickets");
           if (!fT) fT = await gp("appLogoTickets", cid);
           const name = pickVal(rows, "appName");
-          const resolvedName = name != null ? String(name) : (await gp("appName", cid)) || "PjzZAp";
+          const resolvedName = name != null ? String(name) : (await gp("appName", cid)) || "PjZAP";
 
           if (cancelled) return;
 
@@ -1250,7 +1250,7 @@ const AppThemeRoot = ({ children }) => {
           setAppLogoFavicon(finalFav);
           if (lFav) localStorage.setItem("appLogoFavicon", finalFav);
           setAppLogoTickets(lTick ? getBackendUrl() + "/public/" + lTick : "");
-          setAppName(aName || "PjzZAp");
+          setAppName(aName || "PjZAP");
           if (aName) localStorage.setItem("appName", aName);
         });
       } catch (e) {

@@ -24,6 +24,12 @@ const toastError = (err) => {
     if (!status || err?.message === "Network Error") {
       const url = err?.config?.baseURL || "servidor";
       toast.error(`Falha de conexão com a API (${url}). Verifique se o endereço da API está acessível.`);
+    } else if (status >= 500) {
+      const serverMsg =
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        "Erro interno no servidor (500). Verifique os logs da API.";
+      toast.error(String(serverMsg), { toastId: `http-5xx-${status}` });
     }
     return;
   }

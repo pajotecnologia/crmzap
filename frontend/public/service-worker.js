@@ -3,7 +3,7 @@
  * Service Worker PWA mínimo para habilitar instalação no celular (Android/Desktop)
  * sem risco de cachear index.html, env-config.js ou APIs após redeploys.
  */
-const STATIC_CACHE = "pjzzap-static-v1";
+const STATIC_CACHE = "pjzap-static-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
