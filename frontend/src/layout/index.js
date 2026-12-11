@@ -52,6 +52,12 @@ import ColorModeContext from "../layout/themeContext";
 import { getBackendUrl, resolvePublicUploadUrl } from "../config";
 import useSettings from "../hooks/useSettings";
 import VersionControl from "../components/VersionControl";
+import ChangelogDialog, { ChangelogSpotlightBanner } from "../components/ChangelogDialog";
+import {
+  LATEST_RELEASE_VERSION,
+  hasUnseenRelease,
+  markReleaseSeen,
+} from "../data/releaseNotes";
 import useSocketListener from "../hooks/useSocketListener";
 import { logInfo, logError } from "../utils/logger";
 import SubscriptionAlertBanner from "../components/SubscriptionAlertBanner";
@@ -912,6 +918,27 @@ const LoggedInLayout = ({ children, themeToggle, hideMenu = false }) => {
   const { ui: translateUi } = useAppTranslation();
   const navPermissions = useNavPermissions();
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [hasUnseenChangelog, setHasUnseenChangelog] = useState(() =>
+    hasUnseenRelease(user?.id)
+  );
+  const [spotlightDismissed, setSpotlightDismissed] = useState(false);
+
+  useEffect(() => {
+    setHasUnseenChangelog(hasUnseenRelease(user?.id));
+    setSpotlightDismissed(false);
+  }, [user?.id]);
+
+  const handleOpenChangelog = useCallback(() => {
+    setChangelogOpen(true);
+    setHasUnseenChangelog(false);
+    setSpotlightDismissed(true);
+    markReleaseSeen(user?.id);
+  }, [user?.id]);
+
+  const handleDismissSpotlight = useCallback(() => {
+    setSpotlightDismissed(true);
+  }, []);
   const [unreadTicketsCount, setUnreadTicketsCount] = useState(0);
   const keyboardOpen = useVirtualKeyboardOpen(isMobile);
   const pathname = location.pathname;
@@ -1457,6 +1484,9 @@ const LoggedInLayout = ({ children, themeToggle, hideMenu = false }) => {
             helpTopic={appBarHelpTopic || null}
             languageOptions={filteredLanguageOptions}
             onLanguageChange={handleLanguageChange}
+            onOpenChangelog={handleOpenChangelog}
+            hasUnseenChangelog={hasUnseenChangelog}
+            changelogVersion={LATEST_RELEASE_VERSION}
           />
         </Drawer>
       )}
@@ -1471,6 +1501,18 @@ const LoggedInLayout = ({ children, themeToggle, hideMenu = false }) => {
       <VersionControl
         onUpdateStart={handleUpdateStart}
         onUpdateComplete={handleUpdateComplete}
+      />
+
+      {user?.id && hasUnseenChangelog && !spotlightDismissed && !hideMenu && (
+        <ChangelogSpotlightBanner
+          onOpen={handleOpenChangelog}
+          onDismiss={handleDismissSpotlight}
+        />
+      )}
+
+      <ChangelogDialog
+        open={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
       />
 
       {user.id && isMobile && (
@@ -1525,6 +1567,8 @@ const LoggedInLayout = ({ children, themeToggle, hideMenu = false }) => {
               setMoreSheetOpen(false);
               setUserModalOpen(true);
             }}
+            onOpenChangelog={handleOpenChangelog}
+            hasUnseenChangelog={hasUnseenChangelog}
             t={translateUi}
           />
         </>

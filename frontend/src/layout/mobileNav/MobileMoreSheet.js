@@ -3,7 +3,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { makeStyles } from "@material-ui/core/styles";
 import Drawer from "@material-ui/core/Drawer";
 import Avatar from "@material-ui/core/Avatar";
-import { Search, MessageSquare, Moon, Sun, LogOut, X } from "lucide-react";
+import { Search, MessageSquare, Moon, Sun, LogOut, X, HelpCircle } from "lucide-react";
 import { isPathActive } from "./navConfig";
 
 const useStyles = makeStyles((theme) => {
@@ -135,6 +135,16 @@ const useStyles = makeStyles((theme) => {
       fontWeight: 700,
       lineHeight: "17px",
       textAlign: "center",
+    },
+    changelogDot: {
+      position: "absolute",
+      top: 6,
+      right: 6,
+      width: 9,
+      height: 9,
+      borderRadius: "50%",
+      backgroundColor: "#2563EB",
+      boxShadow: `0 0 0 2px ${isDark ? theme.palette.background.paper : "#ffffff"}`,
     },
     searchRow: {
       padding: "10px 16px 4px",
@@ -282,6 +292,8 @@ export default function MobileMoreSheet({
   onToggleTheme,
   onLogout,
   onOpenProfile,
+  onOpenChangelog,
+  hasUnseenChangelog = false,
   t = (s) => s,
 }) {
   const classes = useStyles();
@@ -361,6 +373,20 @@ export default function MobileMoreSheet({
               <span className={classes.badge}>{unreadCount > 99 ? "99+" : unreadCount}</span>
             ) : null}
           </RouterLink>
+          {onOpenChangelog ? (
+            <button
+              type="button"
+              className={classes.iconButton}
+              onClick={() => {
+                onClose();
+                onOpenChangelog();
+              }}
+              aria-label="Novidades e correções da versão"
+            >
+              <HelpCircle size={20} strokeWidth={1.8} />
+              {hasUnseenChangelog ? <span className={classes.changelogDot} /> : null}
+            </button>
+          ) : null}
           <button
             type="button"
             className={classes.iconButton}

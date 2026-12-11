@@ -94,4 +94,22 @@ describe("DesktopSidebarFooter", () => {
     act(() => brain.click());
     expect(openBrain).toHaveBeenCalledTimes(1);
   });
+
+  it("exibe o botao de Novidades com destaque NOVO e aciona onOpenChangelog", () => {
+    const openChangelog = jest.fn();
+    const el = renderFooter({
+      collapsed: false,
+      isDark: false,
+      onToggleTheme: () => {},
+      onOpenChangelog: openChangelog,
+      hasUnseenChangelog: true,
+      changelogVersion: "2.4.0",
+    });
+    const btn = el.querySelector('[aria-label="Novidades"]');
+    expect(btn).not.toBeNull();
+    expect(btn.textContent).toContain("Novidades");
+    expect(btn.textContent).toContain("NOVO");
+    act(() => btn.click());
+    expect(openChangelog).toHaveBeenCalledTimes(1);
+  });
 });

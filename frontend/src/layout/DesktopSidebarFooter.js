@@ -109,6 +109,50 @@ const useStyles = makeStyles((theme) => {
       backgroundColor: "#ef4444",
       boxShadow: `0 0 0 2px ${t.panel}`,
     },
+    changelogHighlight: {
+      backgroundColor: "rgba(37, 99, 235, 0.14)",
+      color: t.textStrong,
+      "& $rowIcon": {
+        color: "#3B82F6",
+      },
+      "&:hover": {
+        backgroundColor: "rgba(37, 99, 235, 0.22)",
+      },
+    },
+    changelogNewPill: {
+      flexShrink: 0,
+      padding: "1px 7px",
+      borderRadius: 999,
+      backgroundColor: "#2563EB",
+      color: "#FFFFFF",
+      fontSize: 10,
+      fontWeight: 800,
+      letterSpacing: "0.04em",
+      lineHeight: "16px",
+      animation: "$changelogPulse 1.8s infinite",
+      transition: fade,
+    },
+    changelogVerPill: {
+      flexShrink: 0,
+      padding: "1px 6px",
+      borderRadius: 999,
+      backgroundColor: t.badgeBg,
+      color: t.muted,
+      fontSize: 10.5,
+      fontWeight: 600,
+      lineHeight: "16px",
+      transition: fade,
+    },
+    "@keyframes changelogPulse": {
+      "0%, 100%": {
+        transform: "scale(1)",
+        boxShadow: "0 0 0 0 rgba(37, 99, 235, 0.45)",
+      },
+      "50%": {
+        transform: "scale(1.04)",
+        boxShadow: "0 0 0 5px rgba(37, 99, 235, 0)",
+      },
+    },
     countCollapsed: {
       position: "absolute",
       top: -6,
@@ -273,20 +317,49 @@ const useStyles = makeStyles((theme) => {
 });
 
 const FooterRow = forwardRef(function FooterRow(
-  { classes, collapsed, icon: Icon, label, count = 0, dot = false, onClick, ...rest },
+  {
+    classes,
+    collapsed,
+    icon: Icon,
+    label,
+    count = 0,
+    dot = false,
+    badgeLabel = "",
+    badgeHighlight = false,
+    highlightRow = false,
+    tooltipTitle,
+    onClick,
+    ...rest
+  },
   ref
 ) {
   const hasCount = Number(count) > 0;
   const shown = hasCount ? (count > 99 ? "99+" : String(count)) : "";
   return (
-    <SidebarTooltip title={collapsed ? label : ""} placement="right">
-      <ButtonBase ref={ref} onClick={onClick} className={classes.row} aria-label={label} {...rest}>
+    <SidebarTooltip title={collapsed ? (tooltipTitle || label) : ""} placement="right">
+      <ButtonBase
+        ref={ref}
+        onClick={onClick}
+        className={clsx(classes.row, highlightRow && classes.changelogHighlight)}
+        aria-label={label}
+        {...rest}
+      >
         <span className={classes.rowIcon} aria-hidden>
           <Icon size={SIDEBAR_ICON_SIZE} strokeWidth={1.7} />
           {dot && !hasCount && <span className={classes.dot} />}
           {collapsed && hasCount && <span className={classes.countCollapsed}>{shown}</span>}
         </span>
         <span className={clsx(classes.rowLabel, collapsed && classes.fadeOut)}>{label}</span>
+        {badgeLabel && (
+          <span
+            className={clsx(
+              badgeHighlight ? classes.changelogNewPill : classes.changelogVerPill,
+              collapsed && classes.fadeOut
+            )}
+          >
+            {badgeLabel}
+          </span>
+        )}
         {hasCount && (
           <span className={clsx(classes.count, collapsed && classes.fadeOut)}>{shown}</span>
         )}
@@ -308,6 +381,9 @@ const DesktopSidebarFooter = ({
   helpTopic,
   languageOptions = [],
   onLanguageChange,
+  onOpenChangelog,
+  hasUnseenChangelog = false,
+  changelogVersion = "",
 }) => {
   const classes = useStyles();
   const [menuAnchor, setMenuAnchor] = useState(null);
@@ -339,6 +415,25 @@ const DesktopSidebarFooter = ({
           <FreemiumTrialBar variant="sidebar" />
         </div>
       )}
+
+      {onOpenChangelog ? (
+        <FooterRow
+          classes={classes}
+          collapsed={collapsed}
+          icon={HelpCircle}
+          label="Novidades"
+          tooltipTitle={
+            changelogVersion ? `Novidades da versão v${changelogVersion}` : "Novidades da versão"
+          }
+          dot={hasUnseenChangelog}
+          highlightRow={hasUnseenChangelog && !collapsed}
+          badgeLabel={
+            hasUnseenChangelog ? "NOVO" : changelogVersion ? `v${changelogVersion}` : ""
+          }
+          badgeHighlight={hasUnseenChangelog}
+          onClick={onOpenChangelog}
+        />
+      ) : null}
 
       {helpTopic ? (
         <>
