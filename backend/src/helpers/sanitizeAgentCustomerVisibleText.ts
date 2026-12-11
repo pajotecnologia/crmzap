@@ -6,14 +6,25 @@
 import { sanitizeOrchestratorCustomerReply } from "./agentOrchestratorReplyGuard";
 
 const MIN_INNER_LEN = 2;
-const INVISIBLE_AGENT_CHARS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+const INVISIBLE_AGENT_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u00AD\u2800\u3164]/g;
 
 export function stripAgentInvisibleChars(text: string): string {
-  return String(text || "").replace(INVISIBLE_AGENT_CHARS, "");
+  return String(text || "")
+    .replace(/\u00A0/g, " ")
+    .replace(INVISIBLE_AGENT_CHARS, "");
 }
 
 export function hasCustomerVisibleText(text: string): boolean {
-  return stripAgentInvisibleChars(text).trim().length > 0;
+  const clean = stripAgentInvisibleChars(text).trim();
+  if (!clean) return false;
+  // Evita bolha apenas com pontuação solta ou marcador residual sem texto/emoji visível
+  if (
+    clean.length <= 4 &&
+    !/[\p{L}\p{N}\p{Emoji_Presentation}\p{Extended_Pictographic}]/u.test(clean)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /** Remove até `maxLayers` pares de aspas externas (", ", « », etc.) de um bloco de texto. */
@@ -107,5 +118,6 @@ export function sanitizeAgentCustomerVisibleText(text: string): string {
   ) {
     joined = "";
   }
-  return sanitizeOrchestratorCustomerReply(stripAgentOutboundQuotes(joined));
+  const final = sanitizeOrchestratorCustomerReply(stripAgentOutboundQuotes(joined));
+  return hasCustomerVisibleText(final) ? final : "";
 }

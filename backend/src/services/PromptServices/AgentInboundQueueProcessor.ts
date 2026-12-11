@@ -18,7 +18,10 @@ import { presentStepWithScriptCommands } from "./presentStepWithScriptCommands";
 import { extractHashMediaSlugsFromScriptBlock } from "../../helpers/agentScriptInitialSendSlice";
 import { processScriptMessage } from "../../helpers/processScriptMessage";
 import { sendGeminiImagesToWhatsapp } from "../../providers/gemini/agents/geminiWhatsappMedia";
-import { sanitizeAgentCustomerVisibleText } from "../../helpers/sanitizeAgentCustomerVisibleText";
+import {
+  hasCustomerVisibleText,
+  sanitizeAgentCustomerVisibleText
+} from "../../helpers/sanitizeAgentCustomerVisibleText";
 import {
   buildSoftDeclineDeferralReply,
   userExpressesSoftDeclineOrDeferral
@@ -158,7 +161,7 @@ async function deliverOrchestratorReply(params: {
             forceSingleBubble: Boolean((params.ticket as any)?.__outboundForceSingleBubble)
           })) {
             const safeBlock = sanitizeAgentCustomerVisibleText(block);
-            if (!safeBlock) continue;
+            if (!hasCustomerVisibleText(safeBlock)) continue;
             await applyAgentOutboundHumanDelay({
               wbot: w,
               remoteJid,
@@ -204,7 +207,7 @@ async function deliverOrchestratorReply(params: {
 
   for (const block of blocks) {
     const safeBlock = sanitizeAgentCustomerVisibleText(block);
-    if (!safeBlock) continue;
+    if (!hasCustomerVisibleText(safeBlock)) continue;
     if (isAgentOutboundGuardEnabled()) {
       const guard = shouldSendOutbound(safeBlock, params.ticket, params.prompt.id);
       if (!guard.send) {

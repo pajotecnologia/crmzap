@@ -149,31 +149,68 @@ async function listEventsForConnection(
   const auth = await getAuthorizedGoogleClient(connection);
   const calendar = google.calendar({ version: "v3", auth });
 
-  const { data } = await calendar.events.list({
-    calendarId: "primary",
-    timeMin: params.timeMin,
-    timeMax: params.timeMax,
-    maxResults: params.maxResults || 250,
-    singleEvents: true,
-    orderBy: "startTime"
-  });
-
-  const events: GoogleCalendarEventDto[] = (data.items || [])
-    .filter(ev => ev.status !== "cancelled")
-    .map(ev => {
-      const { start, end, allDay } = parseEventTimes(ev);
-      return {
-        id: String(ev.id || ""),
-        summary: ev.summary || "(Sem título)",
-        description: ev.description || "",
-        location: ev.location || "",
-        htmlLink: ev.htmlLink || "",
-        start,
-        end,
-        status: ev.status,
-        allDay
-      };
+  // Busca também agendas secundárias da mesma conta Google (ex.: agendas por unidade/chalé),
+  // ignorando calendários de feriados e aniversários/contatos do sistema.
+  const calendarIds = new Set<string>(["primary"]);
+  try {
+    const calList = await calendar.calendarList.list({
+      minAccessRole: "reader"
     });
+    for (const cal of calList.data.items || []) {
+      const id = String(cal.id || "").trim();
+      if (!id) continue;
+      if (
+        id.includes("#holiday@group.v.calendar.google.com") ||
+        id.includes("#contacts@group.v.calendar.google.com") ||
+        id.includes("#other@group.v.calendar.google.com")
+      ) {
+        continue;
+      }
+      calendarIds.add(id);
+    }
+  } catch {
+    // Fallback seguro apenas para "primary"
+  }
+
+  const perCalendarMax = params.maxResults || 250;
+  const collected = new Map<string, GoogleCalendarEventDto>();
+
+  for (const calId of calendarIds) {
+    try {
+      const { data } = await calendar.events.list({
+        calendarId: calId,
+        timeMin: params.timeMin,
+        timeMax: params.timeMax,
+        maxResults: perCalendarMax,
+        singleEvents: true,
+        orderBy: "startTime"
+      });
+
+      for (const ev of data.items || []) {
+        if (ev.status === "cancelled") continue;
+        const evId = String(ev.id || "");
+        if (!evId || collected.has(evId)) continue;
+        const { start, end, allDay } = parseEventTimes(ev);
+        collected.set(evId, {
+          id: evId,
+          summary: ev.summary || "(Sem título)",
+          description: ev.description || "",
+          location: ev.location || "",
+          htmlLink: ev.htmlLink || "",
+          start,
+          end,
+          status: ev.status,
+          allDay
+        });
+      }
+    } catch {
+      // Se uma agenda secundária falhar, preserva as demais (ex.: primary)
+    }
+  }
+
+  const events = Array.from(collected.values()).sort(
+    (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime()
+  );
 
   return {
     accountEmail: connection.accountEmail,

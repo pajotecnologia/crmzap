@@ -301,7 +301,8 @@ const TicketsListCustom = React.memo((props) => {
         onlyUnread,
         dateStart,
         dateEnd,
-        ticketListIds
+        ticketListIds,
+        excludeDisableBot = false
     } = props;
 
     const classes = useStyles();
@@ -335,16 +336,21 @@ const TicketsListCustom = React.memo((props) => {
         }
     }, [ticketsRaw, ticketListIdsKey, ticketListIds]);
 
+    const hideDisableBotActive = Boolean(excludeDisableBot) && !(searchParam && String(searchParam).trim());
+
     const ticketsList = useMemo(() => {
         // Eventos de socket (leitura/atualização) podem trazer tickets já lidos para a lista filtrada.
-        const source = onlyUnread
+        let source = onlyUnread
             ? ticketsRaw.filter(ticket => Number(ticket?.unreadMessages || 0) > 0)
             : ticketsRaw;
+        if (hideDisableBotActive) {
+            source = source.filter(ticket => !ticket?.contact?.disableBot);
+        }
         if (!status || status === "search") return source;
         if (status === "pending") return source.filter(ticket => isPendingTabTicket(ticket));
         if (status === "open") return source.filter(ticket => ticket.status === "open" && !isPendingTabTicket(ticket));
         return source.filter(ticket => ticket.status === status);
-    }, [ticketsRaw, status, onlyUnread]);
+    }, [ticketsRaw, status, onlyUnread, hideDisableBotActive]);
 
     useEffect(() => {
         if (!socket || !companyId) {
@@ -353,7 +359,7 @@ const TicketsListCustom = React.memo((props) => {
         dispatch({ type: "RESET" });
         setServerRemaining(0);
         setPageNumber(1);
-    }, [status, searchParam, dispatch, showAll, tags, users, forceSearch, selectedQueueIds, whatsappIds, statusFilter, sortTickets, searchOnMessages, onlyUnread, dateStart, dateEnd, ticketListIdsKey]);
+    }, [status, searchParam, dispatch, showAll, tags, users, forceSearch, selectedQueueIds, whatsappIds, statusFilter, sortTickets, searchOnMessages, onlyUnread, dateStart, dateEnd, ticketListIdsKey, hideDisableBotActive]);
 
     const { tickets, hasMore, loading, count: apiCount } = useTickets({
         pageNumber,
@@ -372,6 +378,7 @@ const TicketsListCustom = React.memo((props) => {
         withUnreadMessages: onlyUnread ? "true" : "false",
         updatedStart: dateStart || undefined,
         updatedEnd: dateEnd || undefined,
+        excludeDisableBot: hideDisableBotActive ? "true" : "false",
         forceSearch,
         refreshNonce
     });
@@ -392,6 +399,9 @@ const TicketsListCustom = React.memo((props) => {
     useEffect(() => {
         const currentUser = userRef.current;
         const shouldUpdateTicket = ticket => {
+            if (hideDisableBotActive && ticket?.contact?.disableBot) {
+                return false;
+            }
             const allowedContacts = allowedListContactIdsRef.current;
             if (allowedContacts) {
                 const cid =
@@ -620,7 +630,7 @@ const TicketsListCustom = React.memo((props) => {
         };
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [status, showAll, userId, companyId, selectedQueueIds, tags, users, profile, queueIdsStr, sortTickets, showTicketWithoutQueue, socket, ticketListIdsKey]);
+    }, [status, showAll, userId, companyId, selectedQueueIds, tags, users, profile, queueIdsStr, sortTickets, showTicketWithoutQueue, socket, ticketListIdsKey, hideDisableBotActive]);
 
     /** Tickets que existem no servidor mas ainda não foram paginados (total real da aba). */
     const fetchedCountRef = useRef(0);

@@ -426,6 +426,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact, ticket, loading }) =>
 	const [hideNum, setHideNum] = useState(false);
 	const { user } = useContext(AuthContext);
 	const [acceptAudioMessage, setAcceptAudio] = useState(contact.acceptAudioMessage);
+	const [disableBot, setDisableBot] = useState(Boolean(contact.disableBot));
 	const [imageModalOpen, setImageModalOpen] = useState(false); // Estado para o modal da imagem
 	const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
 	const [participantInitialContact, setParticipantInitialContact] = useState(undefined);
@@ -485,6 +486,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact, ticket, loading }) =>
 
 	useEffect(() => {
 		setAcceptAudio(contact.acceptAudioMessage);
+		setDisableBot(Boolean(contact.disableBot));
 		setOpenForm(false);
 		setTabValue(0);
 		// Limpar pesquisa ao trocar de contato
@@ -861,6 +863,21 @@ const ContactDrawer = ({ open, handleDrawerClose, contact, ticket, loading }) =>
 		}
 	};
 
+	const handleContactToggleDisableBot = async () => {
+		try {
+			const { data } = await api.put(`/contacts/toggleDisableBot/${ticket.contact.id}`);
+			ticket.contact.disableBot = data.disableBot;
+			setDisableBot(Boolean(data.disableBot));
+			toast.success(
+				data.disableBot
+					? "Bot/IA desabilitado para este contato."
+					: "Bot/IA reativado para este contato."
+			);
+		} catch (err) {
+			toastError(err);
+		}
+	};
+
 	const handleBlockContact = async (contactId) => {
 		try {
 			await api.put(`/contacts/block/${contactId}`, { active: false });
@@ -1153,7 +1170,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact, ticket, loading }) =>
 
 				<div className={classes.contentWrapper}>
 					{/* Seção de Switch */}
-					<Box className={classes.switchContainer}>
+					<Box className={classes.switchContainer} style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
 						<Typography
 							style={{ marginBottom: 0 }}
 							variant="subtitle2"
@@ -1162,10 +1179,23 @@ const ContactDrawer = ({ open, handleDrawerClose, contact, ticket, loading }) =>
 								size="small"
 								checked={acceptAudioMessage}
 								onChange={() => handleContactToggleAcceptAudio()}
-								name="disableBot"
+								name="acceptAudioMessage"
 								color="primary"
 							/>
 							{i18n.t("ticketOptionsMenu.acceptAudioMessage")}
+						</Typography>
+						<Typography
+							style={{ marginBottom: 0 }}
+							variant="subtitle2"
+						>
+							<Switch
+								size="small"
+								checked={disableBot}
+								onChange={() => handleContactToggleDisableBot()}
+								name="disableBot"
+								color="primary"
+							/>
+							Desabilitar bot / IA automática
 						</Typography>
 					</Box>
 

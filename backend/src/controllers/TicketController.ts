@@ -46,6 +46,7 @@ type IndexQuery = {
   isGroup?: string;
   sortTickets?: string;
   searchOnMessages?: string;
+  excludeDisableBot?: string;
 };
 
 type IndexQueryReport = {
@@ -99,7 +100,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     whatsapps: whatsappIdsStringified,
     statusFilter: statusStringfied,
     sortTickets,
-    searchOnMessages
+    searchOnMessages,
+    excludeDisableBot
   } = req.query as IndexQuery;
 
   const userId = Number(req.user.id);
@@ -180,7 +182,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     statusFilters,
     companyId,
     sortTickets,
-    searchOnMessages
+    searchOnMessages,
+    excludeDisableBot
   });
 
   return res.status(200).json({ tickets, count, hasMore });

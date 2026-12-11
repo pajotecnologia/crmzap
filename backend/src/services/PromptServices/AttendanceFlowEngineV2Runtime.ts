@@ -51,7 +51,10 @@ import {
   logTimelineEvent
 } from "./AttendanceFlowAuditService";
 import { presentStepWithScriptCommands } from "./presentStepWithScriptCommands";
-import { sanitizeAgentCustomerVisibleText } from "../../helpers/sanitizeAgentCustomerVisibleText";
+import {
+  hasCustomerVisibleText,
+  sanitizeAgentCustomerVisibleText
+} from "../../helpers/sanitizeAgentCustomerVisibleText";
 import { processScriptMessage } from "../../helpers/processScriptMessage";
 import {
   isAgentOutboundGuardEnabled,
@@ -195,11 +198,13 @@ async function sendSimpleText(args: {
     args.prompt ||
     (args.ticket as any)?.__agentOutboundPrompt ||
     null;
-  for (const block of splitAgentReplyIntoSmartBlocks(clean, {
+  for (const rawBlock of splitAgentReplyIntoSmartBlocks(clean, {
     maxChars: AGENT_OUTBOUND_BUBBLE_MAX_CHARS,
     maxBlocks: 20,
     preserveScriptStructure: true
   })) {
+    const block = sanitizeAgentCustomerVisibleText(rawBlock);
+    if (!hasCustomerVisibleText(block)) continue;
     if (isAgentOutboundGuardEnabled()) {
       const guard = shouldSendOutbound(block, args.ticket, null);
       if (!guard.send) {
@@ -451,11 +456,13 @@ export async function tryHandleAttendanceFlowTurnV2(params: {
             if (!clean) return;
             let appliedHumanDelay = false;
             const remoteJid = String(m?.key?.remoteJid || "").trim();
-            for (const block of splitAgentReplyIntoSmartBlocks(clean, {
+            for (const rawBlock of splitAgentReplyIntoSmartBlocks(clean, {
               maxChars: AGENT_OUTBOUND_BUBBLE_MAX_CHARS,
               maxBlocks: 20,
               preserveScriptStructure: true
             })) {
+              const block = sanitizeAgentCustomerVisibleText(rawBlock);
+              if (!hasCustomerVisibleText(block)) continue;
               if (isAgentOutboundGuardEnabled()) {
                 const guard = shouldSendOutbound(block, t, null);
                 if (!guard.send) {

@@ -48,6 +48,7 @@ interface Request {
   allTicket?: string;
   sortTickets?: string;
   searchOnMessages?: string;
+  excludeDisableBot?: string;
 }
 
 interface Response {
@@ -78,7 +79,8 @@ const ListTicketsService = async ({
   statusFilters,
   companyId,
   sortTickets = "DESC",
-  searchOnMessages = "false"
+  searchOnMessages = "false",
+  excludeDisableBot = "false"
 }: Request): Promise<Response> => {
   const user = await ShowUserService(userId, companyId);
 
@@ -127,11 +129,22 @@ const ListTicketsService = async ({
 
   let includeCondition: Includeable[];
 
+  const shouldExcludeDisableBot =
+    excludeDisableBot === "true" && !String(searchParam || "").trim();
+
   includeCondition = [
     {
       model: Contact,
       as: "contact",
-      attributes: ["id", "name", "number", "email", "profilePicUrl", "acceptAudioMessage", "active", "urlPicture", "companyId", "isGroup", "remoteJid"],
+      attributes: ["id", "name", "number", "email", "profilePicUrl", "acceptAudioMessage", "active", "urlPicture", "companyId", "isGroup", "remoteJid", "disableBot"],
+      ...(shouldExcludeDisableBot
+        ? {
+            where: {
+              [Op.or]: [{ disableBot: false }, { disableBot: null }]
+            },
+            required: true
+          }
+        : {}),
       include: [
         "extraInfo",
         "tags",

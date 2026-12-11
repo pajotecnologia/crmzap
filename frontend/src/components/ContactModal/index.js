@@ -545,6 +545,18 @@ const ContactModal = ({ open, onClose, contactId, initialValues, onSave }) => {
 										/>
 									</Box>
 
+									<Box style={{ display: 'flex', alignItems: 'center', marginBottom: 8, marginTop: 8 }}>
+										<Switch
+											size="small"
+											checked={disableBot}
+											onChange={() => setDisableBot(!disableBot)}
+											name="disableBot"
+										/>
+										<Typography style={{ fontSize: 12, color: theme.palette.text.secondary }}>
+											{i18n.t("contactModal.form.chatBotContact")} (IA / atendimento automático)
+										</Typography>
+									</Box>
+
 									{showFields && (
 										<>
 											{/* Wallet / Queue section */}
@@ -624,18 +636,6 @@ const ContactModal = ({ open, onClose, contactId, initialValues, onSave }) => {
 														))}
 													</Select>
 												</FormControl>
-											</Box>
-
-											<Box style={{ display: 'flex', alignItems: 'center', marginBottom: 8, marginTop: 4 }}>
-												<Switch
-													size="small"
-													checked={disableBot}
-													onChange={() => setDisableBot(!disableBot)}
-													name="disableBot"
-												/>
-												<Typography style={{ fontSize: 12, color: theme.palette.text.secondary }}>
-													{i18n.t("contactModal.form.chatBotContact")}
-												</Typography>
 											</Box>
 
 											{/* Extra Info */}

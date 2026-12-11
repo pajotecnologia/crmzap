@@ -895,42 +895,72 @@ export const WizardStep1 = ({
             label={i18n.t("whatsappModal.form.importOldMessagesEnable")}
           />
           {enableImportMessage && (
-            <Grid container spacing={1} style={{ marginTop: 2 }}>
-              <Grid item xs={6}>
-                <Box className={ws.fieldMark}>
-                <Field
-                  fullWidth
-                  as={TextField}
-                  label="De"
-                  type="datetime-local"
-                  size="small"
-                  className={ws.compactField}
-                  InputLabelProps={{ shrink: true }}
-                  variant="outlined"
-                  margin="dense"
-                  value={moment(importOldMessages).format("YYYY-MM-DDTHH:mm")}
-                  onChange={(e) => setImportOldMessages(e.target.value)}
-                />
-                </Box>
+            <>
+              <Grid container spacing={1} style={{ marginTop: 2 }}>
+                <Grid item xs={6}>
+                  <Box className={ws.fieldMark}>
+                  <Field
+                    fullWidth
+                    as={TextField}
+                    label="De"
+                    type="datetime-local"
+                    size="small"
+                    className={ws.compactField}
+                    InputLabelProps={{ shrink: true }}
+                    variant="outlined"
+                    margin="dense"
+                    value={moment(importOldMessages).format("YYYY-MM-DDTHH:mm")}
+                    onChange={(e) => setImportOldMessages(e.target.value)}
+                  />
+                  </Box>
+                </Grid>
+                <Grid item xs={6}>
+                  <Box className={ws.fieldMark}>
+                  <Field
+                    fullWidth
+                    as={TextField}
+                    label="Até"
+                    type="datetime-local"
+                    size="small"
+                    className={ws.compactField}
+                    InputLabelProps={{ shrink: true }}
+                    variant="outlined"
+                    margin="dense"
+                    value={moment(importRecentMessages).format("YYYY-MM-DDTHH:mm")}
+                    onChange={(e) => setImportRecentMessages(e.target.value)}
+                  />
+                  </Box>
+                </Grid>
               </Grid>
-              <Grid item xs={6}>
-                <Box className={ws.fieldMark}>
-                <Field
-                  fullWidth
-                  as={TextField}
-                  label="Até"
-                  type="datetime-local"
-                  size="small"
-                  className={ws.compactField}
-                  InputLabelProps={{ shrink: true }}
-                  variant="outlined"
-                  margin="dense"
-                  value={moment(importRecentMessages).format("YYYY-MM-DDTHH:mm")}
-                  onChange={(e) => setImportRecentMessages(e.target.value)}
+              {typeof setImportOldMessagesGroups === "function" && (
+                <FormControlLabel
+                  className={ws.switchFull}
+                  control={
+                    <Switch
+                      size="small"
+                      checked={Boolean(importOldMessagesGroups)}
+                      onChange={(e) => setImportOldMessagesGroups(e.target.checked)}
+                      color="primary"
+                    />
+                  }
+                  label={i18n.t("whatsappModal.form.importOldMessagesGroups") || "Importar mensagens de grupos"}
                 />
-                </Box>
-              </Grid>
-            </Grid>
+              )}
+              {typeof setClosedTicketsPostImported === "function" && (
+                <FormControlLabel
+                  className={ws.switchFull}
+                  control={
+                    <Switch
+                      size="small"
+                      checked={Boolean(closedTicketsPostImported)}
+                      onChange={(e) => setClosedTicketsPostImported(e.target.checked)}
+                      color="primary"
+                    />
+                  }
+                  label={i18n.t("whatsappModal.form.closedTicketsPostImported") || "Fechar tickets automaticamente após importação"}
+                />
+              )}
+            </>
           )}
           </Box>
           <ConnectionTutorialBlock isOfficialChannel={false} />

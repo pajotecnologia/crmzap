@@ -25,6 +25,7 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   Hash,
+  UserX,
 } from "lucide-react";
 import SearchRounded from "@material-ui/icons/SearchRounded";
 import ManageSearchOutlined from "@mui/icons-material/ManageSearchOutlined";
@@ -619,6 +620,27 @@ const useStyles = makeStyles((theme) => {
   };
 });
 
+const TICKET_FILTERS_STORAGE_PREFIX = "pjzap_tickets_filters_v1_";
+
+const readSavedTicketFilters = (userId) => {
+  try {
+    const raw = localStorage.getItem(`${TICKET_FILTERS_STORAGE_PREFIX}${userId || "anon"}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeSavedTicketFilters = (userId, payload) => {
+  try {
+    localStorage.setItem(`${TICKET_FILTERS_STORAGE_PREFIX}${userId || "anon"}`, JSON.stringify(payload));
+  } catch {
+    /* ignore */
+  }
+};
+
 const TicketsManagerTabs = () => {
   const classes = useStyles();
   const history = useHistory();
@@ -659,8 +681,6 @@ const TicketsManagerTabs = () => {
 
   const [searchParam, setSearchParam] = useState("");
   const [tab, setTab] = useState("open");
-  const [showAllTickets, setShowAllTickets] = useState(false);
-  const [sortTickets, setSortTickets] = useState(false);
 
   const searchInputRef = useRef();
   const [searchOnMessages, setSearchOnMessages] = useState(false);
@@ -695,8 +715,26 @@ const TicketsManagerTabs = () => {
   const updateGroupingCount = useCallback((val) => setGroupingCount(val), []);
   const updateClosedCount = useCallback((val) => setClosedCount(val), []);
 
-  const userQueueIds = Array.isArray(user.queues) ? user.queues.map((q) => q.id) : [];
-  const [selectedQueueIds, setSelectedQueueIds] = useState(userQueueIds);
+  const userQueueIds = Array.isArray(user.queues) ? user.queues.map((q) => Number(q.id)) : [];
+  const showAllToggleVisible = canUserToggleShowAll(user);
+
+  const [selectedQueueIds, setSelectedQueueIds] = useState(() => {
+    const saved = readSavedTicketFilters(user?.id);
+    if (Array.isArray(saved?.selectedQueueIds) && userQueueIds.length > 0) {
+      const valid = saved.selectedQueueIds.map(Number).filter((id) => userQueueIds.includes(id));
+      if (valid.length > 0) return valid;
+    }
+    return userQueueIds;
+  });
+  const [showAllTickets, setShowAllTickets] = useState(() => {
+    if (!showAllToggleVisible) return false;
+    const saved = readSavedTicketFilters(user?.id);
+    return typeof saved?.showAllTickets === "boolean" ? saved.showAllTickets : true;
+  });
+  const [sortTickets, setSortTickets] = useState(() => {
+    const saved = readSavedTicketFilters(user?.id);
+    return Boolean(saved?.sortTickets);
+  });
   const [selectedTags, setSelectedTags] = useState([]);
   const [selectedTicketListId, setSelectedTicketListId] = useState(null);
   const [selectedUsers, setSelectedUsers] = useState([]);
@@ -710,17 +748,23 @@ const TicketsManagerTabs = () => {
   const [draftUserIds, setDraftUserIds] = useState([]);
   const [draftWhatsappIds, setDraftWhatsappIds] = useState([]);
   const [draftStatusList, setDraftStatusList] = useState([]);
-  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [onlyUnread, setOnlyUnread] = useState(() => {
+    const saved = readSavedTicketFilters(user?.id);
+    return Boolean(saved?.onlyUnread);
+  });
+  const [excludeDisableBot, setExcludeDisableBot] = useState(() => {
+    const saved = readSavedTicketFilters(user?.id);
+    return Boolean(saved?.excludeDisableBot);
+  });
   const [dateStart, setDateStart] = useState("");
   const [dateEnd, setDateEnd] = useState("");
-  const [draftOnlyUnread, setDraftOnlyUnread] = useState(false);
+  const [draftOnlyUnread, setDraftOnlyUnread] = useState(onlyUnread);
   const [draftDateStart, setDraftDateStart] = useState("");
   const [draftDateEnd, setDraftDateEnd] = useState("");
 
   const isAdminProfile =
     String(profile || "").toLowerCase() === "admin" || Boolean(user?.super);
 
-  const showAllToggleVisible = canUserToggleShowAll(user);
   const userQueuesCount = Array.isArray(user.queues) ? user.queues.length : 0;
 
   useLayoutEffect(() => {
@@ -729,13 +773,14 @@ const TicketsManagerTabs = () => {
     if (el && el.scrollWidth > el.clientWidth + 1) setBulkLabelOverflow(true);
   }, [bulkLabelOverflow, tabOpen, isTight, showAllToggleVisible, userQueuesCount]);
 
-  const [draftQueueIds, setDraftQueueIds] = useState([]);
-  const [draftShowAllTickets, setDraftShowAllTickets] = useState(false);
+  const [draftQueueIds, setDraftQueueIds] = useState(selectedQueueIds);
+  const [draftShowAllTickets, setDraftShowAllTickets] = useState(showAllTickets);
 
   const hasActiveFilters = useMemo(
     () =>
       showAllTickets !== showAllToggleVisible ||
       onlyUnread ||
+      excludeDisableBot ||
       (dateStart && dateEnd) ||
       selectedTags.length > 0 ||
       selectedUsers.length > 0 ||
@@ -744,7 +789,7 @@ const TicketsManagerTabs = () => {
       selectedTicketListId != null ||
       (selectedQueueIds.length > 0 &&
         selectedQueueIds.length !== userQueueIds.length),
-    [showAllTickets, showAllToggleVisible, onlyUnread, dateStart, dateEnd, selectedTags, selectedUsers, selectedWhatsapp, selectedStatus, selectedTicketListId, selectedQueueIds, userQueueIds]
+    [showAllTickets, showAllToggleVisible, onlyUnread, excludeDisableBot, dateStart, dateEnd, selectedTags, selectedUsers, selectedWhatsapp, selectedStatus, selectedTicketListId, selectedQueueIds, userQueueIds]
   );
 
   const hasStructuralFilters = useMemo(
@@ -780,9 +825,25 @@ const TicketsManagerTabs = () => {
   // Padrão do usuário: quem pode ver outros atendentes começa vendo todos (como o backend já fazia);
   // o botão "olho" alterna para somente os próprios atendimentos + sem responsável.
   useEffect(() => {
-    setShowAllTickets(showAllToggleVisible);
-    setDraftShowAllTickets(showAllToggleVisible);
-  }, [showAllToggleVisible]);
+    const saved = readSavedTicketFilters(user?.id);
+    const nextShowAll =
+      showAllToggleVisible && typeof saved?.showAllTickets === "boolean"
+        ? saved.showAllTickets
+        : showAllToggleVisible;
+    setShowAllTickets(nextShowAll);
+    setDraftShowAllTickets(nextShowAll);
+  }, [showAllToggleVisible, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    writeSavedTicketFilters(user.id, {
+      selectedQueueIds,
+      onlyUnread,
+      excludeDisableBot,
+      showAllTickets,
+      sortTickets,
+    });
+  }, [user?.id, selectedQueueIds, onlyUnread, excludeDisableBot, showAllTickets, sortTickets]);
 
   useEffect(() => {
     if (tab === "search") {
@@ -1015,6 +1076,7 @@ const TicketsManagerTabs = () => {
     setShowAllTickets(showAllToggleVisible);
     setOnlyUnread(false);
     setDraftOnlyUnread(false);
+    setExcludeDisableBot(false);
     setDateStart("");
     setDateEnd("");
     setDraftDateStart("");
@@ -1122,6 +1184,11 @@ const TicketsManagerTabs = () => {
     setForceSearch((f) => !f);
   };
 
+  const toggleExcludeDisableBotQuick = () => {
+    setExcludeDisableBot((prev) => !prev);
+    setForceSearch((f) => !f);
+  };
+
   const handleGoToTicket = async (e) => {
     if (e) e.preventDefault();
     const id = String(goTicketValue || "").replace(/\D/g, "");
@@ -1222,6 +1289,7 @@ const TicketsManagerTabs = () => {
 
   const listFilterProps = {
     onlyUnread,
+    excludeDisableBot,
     dateStart: dateStart && dateEnd ? dateStart : "",
     dateEnd: dateStart && dateEnd ? dateEnd : "",
     forceSearch,
@@ -1415,6 +1483,16 @@ const TicketsManagerTabs = () => {
               onClick={toggleOnlyUnreadQuick}
             >
               <MailOpen size={TOOLBAR_ICON} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={excludeDisableBot ? "Mostrando só clientes (equipe / bot desativado ocultos)" : "Ocultar contatos da equipe / bot desativado"}>
+            <IconButton
+              aria-label="Ocultar equipe e bot desativado"
+              aria-pressed={excludeDisableBot}
+              className={clsx(excludeDisableBot && classes.toolbarActive)}
+              onClick={toggleExcludeDisableBotQuick}
+            >
+              <UserX size={TOOLBAR_ICON} />
             </IconButton>
           </Tooltip>
           <span className={classes.toolbarDivider} aria-hidden />

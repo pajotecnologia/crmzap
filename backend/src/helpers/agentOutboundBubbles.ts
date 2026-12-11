@@ -1,4 +1,5 @@
 import { AGENT_OUTBOUND_BUBBLE_MAX_CHARS } from "../config/openAiDefaults";
+import { hasCustomerVisibleText } from "./sanitizeAgentCustomerVisibleText";
 
 const WHATSAPP_HARD_MAX = 4000;
 const URL_PLACEHOLDER = (i: number) => `\uE000URL${i}\uE001`;
@@ -274,7 +275,7 @@ export function splitAgentReplyIntoSmartBlocks(
 
   const formatted = blocks
     .map((b) => formatAgentReplyReadableSpacing(b))
-    .filter(Boolean);
+    .filter((b) => hasCustomerVisibleText(b));
 
   if (neverDrop) return formatted;
   return formatted.slice(0, maxBlocks);

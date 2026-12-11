@@ -26,6 +26,7 @@ const useTickets = ({
   searchOnMessages,
   updatedStart,
   updatedEnd,
+  excludeDisableBot,
   refreshNonce
 }) => {
   const [loading, setLoading] = useState(true);
@@ -62,7 +63,8 @@ const useTickets = ({
                 sortTickets,
                 searchOnMessages,
                 updatedStart,
-                updatedEnd
+                updatedEnd,
+                excludeDisableBot
               },
             });
             if (cancelledRef.current) return;
@@ -128,6 +130,7 @@ const useTickets = ({
     searchOnMessages,
     updatedStart,
     updatedEnd,
+    excludeDisableBot,
     refreshNonce
   ]);
 

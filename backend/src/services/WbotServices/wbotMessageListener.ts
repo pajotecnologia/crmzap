@@ -116,7 +116,10 @@ import {
   isTrivialFlowInboundNoise
 } from "../../helpers/agentAttendanceFlowMemory";
 import { stripAgentFlowScriptTrainingMarkers } from "../../helpers/stripAgentFlowScriptTrainingMarkers";
-import { sanitizeAgentCustomerVisibleText } from "../../helpers/sanitizeAgentCustomerVisibleText";
+import {
+  hasCustomerVisibleText,
+  sanitizeAgentCustomerVisibleText
+} from "../../helpers/sanitizeAgentCustomerVisibleText";
 import {
   assistantTextFalselyConfirmsSchedule,
   buildSoftDeclineDeferralReply,
@@ -1768,7 +1771,7 @@ const verifyQueue = async (
             ticket.id
           );
           debouncedSentgreetingMediaAttachment();
-        } else {
+        } else if (hasCustomerVisibleText(body)) {
           await wbot.sendMessage(
             getJidOf(ticket),
             {
@@ -1776,7 +1779,7 @@ const verifyQueue = async (
             }
           );
         }
-      } else {
+      } else if (hasCustomerVisibleText(body)) {
         const sentMessage = await wbot.sendMessage(
           getJidOf(ticket),
           {
@@ -2674,7 +2677,7 @@ async function sendSmartAgentTextBlocks(params: {
   const remoteJid = String(params.msg?.key?.remoteJid || "").trim();
   for (const block of blocks) {
     const safeBlock = sanitizeAgentCustomerVisibleText(block);
-    if (!safeBlock) continue;
+    if (!hasCustomerVisibleText(safeBlock)) continue;
     if (isAgentOutboundGuardEnabled()) {
       const guard = shouldSendOutbound(safeBlock, params.ticket, params.prompt.id);
       if (!guard.send) {
