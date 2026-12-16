@@ -10,8 +10,10 @@ import ShowService from "../services/ScheduleServices/ShowService";
 import DeleteService from "../services/ScheduleServices/DeleteService";
 import Schedule from "../models/Schedule";
 import {
+  deleteGoogleCalendarEventForCompany,
   importGoogleCalendarEventAsActivity,
-  listGoogleCalendarEventsForCompany
+  listGoogleCalendarEventsForCompany,
+  updateGoogleCalendarEventForCompany
 } from "../services/GoogleWorkspaceServices/googleCalendarEventsService";
 
 import path from "path";
@@ -187,6 +189,48 @@ export const importGoogleCalendarEvent = async (
   });
 
   return res.status(200).json(activity);
+};
+
+export const updateGoogleCalendarEvent = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { eventId } = req.params;
+  const { calendarId, connectionId, summary, description, location, start, end } =
+    req.body;
+
+  const updated = await updateGoogleCalendarEventForCompany({
+    companyId,
+    connectionId: connectionId ? Number(connectionId) : undefined,
+    eventId: String(eventId),
+    calendarId: calendarId ? String(calendarId) : undefined,
+    summary,
+    description,
+    location,
+    start,
+    end
+  });
+
+  return res.status(200).json(updated);
+};
+
+export const deleteGoogleCalendarEvent = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { eventId } = req.params;
+  const { calendarId, connectionId } = req.query;
+
+  const result = await deleteGoogleCalendarEventForCompany({
+    companyId,
+    connectionId: connectionId ? Number(connectionId) : undefined,
+    eventId: String(eventId),
+    calendarId: calendarId ? String(calendarId) : undefined
+  });
+
+  return res.status(200).json(result);
 };
 
 export const mediaUpload = async (

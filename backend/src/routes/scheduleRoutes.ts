@@ -20,6 +20,16 @@ scheduleRoutes.post(
   isAuth,
   ScheduleController.importGoogleCalendarEvent
 );
+scheduleRoutes.put(
+  "/schedules/google-calendar/events/:eventId",
+  isAuth,
+  ScheduleController.updateGoogleCalendarEvent
+);
+scheduleRoutes.delete(
+  "/schedules/google-calendar/events/:eventId",
+  isAuth,
+  ScheduleController.deleteGoogleCalendarEvent
+);
 
 scheduleRoutes.post("/schedules", isAuth, ScheduleController.store);
 

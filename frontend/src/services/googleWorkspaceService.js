@@ -58,3 +58,19 @@ export async function importCalendarEventToActivity(payload) {
   const { data } = await api.post("/schedules/google-calendar/import", payload);
   return data;
 }
+
+export async function updateCalendarEvent(eventId, payload) {
+  const { data } = await api.put(
+    `/schedules/google-calendar/events/${encodeURIComponent(eventId)}`,
+    payload
+  );
+  return data;
+}
+
+export async function deleteCalendarEvent(eventId, params = {}) {
+  const { data } = await api.delete(
+    `/schedules/google-calendar/events/${encodeURIComponent(eventId)}`,
+    { params }
+  );
+  return data;
+}

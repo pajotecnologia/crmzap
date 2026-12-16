@@ -26,6 +26,19 @@ export function extractGoogleEventIdFromText(text?: string | null): string | nul
   return m ? m[1] : null;
 }
 
+export function preserveGoogleSyncMarkers(
+  previousText?: string | null,
+  nextText?: string | null
+): string {
+  const cleanNext = stripSyncMarkers(nextText);
+  const prev = String(previousText || "");
+  const entityMatch = prev.match(CRM_ENTITY_MARKER);
+  const eventMatch = prev.match(GOOGLE_EVENT_MARKER);
+  const tags = [entityMatch?.[0], eventMatch?.[0]].filter(Boolean);
+  if (!tags.length) return String(nextText ?? "");
+  return [cleanNext, ...tags].filter(Boolean).join("\n\n");
+}
+
 function stripSyncMarkers(text?: string | null): string {
   if (!text) return "";
   return String(text)
@@ -164,8 +177,7 @@ export async function syncActivityToGoogleCalendar(
       projectName
     });
 
-    const titlePrefix = typeLabel === "Atividade" ? "Atividade:" : `${typeLabel}:`;
-    const summary = `${titlePrefix} ${activity.title}`.trim();
+    const summary = String(activity.title || "").trim() || "Evento";
 
     const extras: string[] = [];
     if (projectName) extras.push(`Projeto: ${projectName}`);
@@ -280,6 +292,38 @@ export async function activityAlreadySyncedFromGoogle(
     attributes: ["description"]
   });
   return Boolean(extractGoogleEventIdFromText(row?.description));
+}
+
+export async function deleteGoogleCalendarSyncEvent(
+  companyId: number,
+  googleEventId?: string | null,
+  calendarId = "primary"
+): Promise<{ deleted: boolean }> {
+  try {
+    const evId = String(googleEventId || "").trim();
+    if (!companyId || !evId) return { deleted: false };
+
+    const connection = await resolveGoogleCalendarConnection(companyId);
+    if (!connection) return { deleted: false };
+
+    const auth = await getAuthorizedGoogleClient(connection);
+    const calendar = google.calendar({ version: "v3", auth });
+
+    await calendar.events.delete({
+      calendarId: calendarId || "primary",
+      eventId: evId
+    });
+    return { deleted: true };
+  } catch (err: any) {
+    const status = err?.code || err?.response?.status;
+    if (status === 404 || status === 410) {
+      return { deleted: true };
+    }
+    logger.warn(
+      `[GOOGLE-CAL-SYNC] delete failed event=${googleEventId}: ${err?.message}`
+    );
+    return { deleted: false };
+  }
 }
 
 export async function findActivityByGoogleEventId(

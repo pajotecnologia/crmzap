@@ -1,7 +1,10 @@
 import AppError from "../../errors/AppError";
 import Activity from "../../models/Activity";
 import Project from "../../models/Project";
-import { syncActivityToGoogleCalendar } from "../GoogleWorkspaceServices/googleCalendarSyncService";
+import {
+  preserveGoogleSyncMarkers,
+  syncActivityToGoogleCalendar
+} from "../GoogleWorkspaceServices/googleCalendarSyncService";
 
 interface Data {
   id: number | string;
@@ -37,6 +40,13 @@ const UpdateService = async (data: Data): Promise<Activity> => {
     const value = (rest as Record<string, unknown>)[key];
     if (value !== undefined) patch[key] = value;
   });
+
+  if (typeof patch.description === "string") {
+    patch.description = preserveGoogleSyncMarkers(
+      record.description,
+      patch.description
+    );
+  }
 
   await record.update(patch);
 

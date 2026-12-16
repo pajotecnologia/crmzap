@@ -487,3 +487,143 @@ export async function createGoogleCalendarEventForCompany(params: {
     end: endDate.toISOString()
   };
 }
+
+function throwIfGoogleScopeDenied(err: any, actionLabel: string): never {
+  const msg = String(err?.message || err || "");
+  if (/insufficient|scope|403|permission/i.test(msg)) {
+    throw new AppError(
+      `Sem permissão para ${actionLabel} no Google Calendar.${scopeReconnectHint("Google Calendário")}`,
+      403
+    );
+  }
+  throw err;
+}
+
+export async function updateGoogleCalendarEventForCompany(params: {
+  companyId: number;
+  connectionId?: number;
+  eventId: string;
+  calendarId?: string;
+  summary: string;
+  description?: string;
+  location?: string;
+  start: string;
+  end?: string;
+  timeZone?: string;
+}): Promise<GoogleCalendarEventDto> {
+  const connection = await resolveGoogleCalendarConnection(
+    params.companyId,
+    params.connectionId
+  );
+  if (!connection) {
+    throw new AppError(
+      "Google Calendário não conectado. Conecte em Integrações → Google Calendário.",
+      400
+    );
+  }
+
+  const eventId = String(params.eventId || "").trim();
+  if (!eventId) {
+    throw new AppError("Informe o ID do evento Google.", 400);
+  }
+
+  const summary = String(params.summary || "").trim();
+  if (!summary) {
+    throw new AppError("Informe o título do evento.", 400);
+  }
+
+  const startDate = new Date(params.start);
+  if (Number.isNaN(startDate.getTime())) {
+    throw new AppError("Data/hora de início inválida (use ISO 8601).", 400);
+  }
+
+  const endDate = params.end
+    ? new Date(params.end)
+    : new Date(startDate.getTime() + 60 * 60 * 1000);
+  if (Number.isNaN(endDate.getTime())) {
+    throw new AppError("Data/hora de fim inválida (use ISO 8601).", 400);
+  }
+
+  const timeZone = params.timeZone || DEFAULT_TZ;
+  const calendarId = String(params.calendarId || "").trim() || "primary";
+  const auth = await getAuthorizedGoogleClient(connection);
+  const calendar = google.calendar({ version: "v3", auth });
+
+  let updatedData: any;
+  try {
+    const res = await calendar.events.patch({
+      calendarId,
+      eventId,
+      requestBody: {
+        summary,
+        description: params.description ?? "",
+        location: params.location ?? "",
+        start: { dateTime: startDate.toISOString(), timeZone },
+        end: { dateTime: endDate.toISOString(), timeZone }
+      }
+    });
+    updatedData = res.data;
+  } catch (err: any) {
+    throwIfGoogleScopeDenied(err, "editar eventos");
+  }
+
+  const parsedTimes = parseEventTimes(updatedData || {
+    start: { dateTime: startDate.toISOString() },
+    end: { dateTime: endDate.toISOString() }
+  });
+
+  return {
+    id: String(updatedData?.id || eventId),
+    summary: String(updatedData?.summary || summary),
+    description: String(updatedData?.description ?? params.description ?? ""),
+    location: String(updatedData?.location ?? params.location ?? ""),
+    htmlLink: String(updatedData?.htmlLink || ""),
+    start: parsedTimes.start,
+    end: parsedTimes.end,
+    status: updatedData?.status,
+    allDay: parsedTimes.allDay,
+    calendarId
+  };
+}
+
+export async function deleteGoogleCalendarEventForCompany(params: {
+  companyId: number;
+  connectionId?: number;
+  eventId: string;
+  calendarId?: string;
+}): Promise<{ deleted: boolean }> {
+  const connection = await resolveGoogleCalendarConnection(
+    params.companyId,
+    params.connectionId
+  );
+  if (!connection) {
+    throw new AppError(
+      "Google Calendário não conectado. Conecte em Integrações → Google Calendário.",
+      400
+    );
+  }
+
+  const eventId = String(params.eventId || "").trim();
+  if (!eventId) {
+    throw new AppError("Informe o ID do evento Google.", 400);
+  }
+
+  const calendarId = String(params.calendarId || "").trim() || "primary";
+  const auth = await getAuthorizedGoogleClient(connection);
+  const calendar = google.calendar({ version: "v3", auth });
+
+  try {
+    await calendar.events.delete({
+      calendarId,
+      eventId
+    });
+  } catch (err: any) {
+    const status = err?.code || err?.response?.status;
+    if (status === 404 || status === 410) {
+      return { deleted: true };
+    }
+    throwIfGoogleScopeDenied(err, "excluir eventos");
+  }
+
+  return { deleted: true };
+}

@@ -502,6 +502,7 @@ const Schedules = () => {
     dispatch({ type: "RESET" });
     setPageNumber(1);
     await fetchSchedules();
+    fetchGoogleCalendarEvents();
   };
 
   const loadMore = () => {
@@ -816,9 +817,11 @@ const Schedules = () => {
             setActivities((prev) =>
               prev.map((a) => (String(a.id) === String(updated.id) ? { ...a, ...updated } : a))
             );
+            fetchGoogleCalendarEvents();
           }}
           onActivityDeleted={(id) => {
             setActivities((prev) => prev.filter((a) => String(a.id) !== String(id)));
+            fetchGoogleCalendarEvents();
           }}
           onGoogleEventImported={(activity) => {
             if (activity) {
@@ -827,6 +830,43 @@ const Schedules = () => {
                 if (exists) return prev;
                 return [activity, ...prev];
               });
+            }
+            fetchGoogleCalendarEvents();
+          }}
+          onGoogleEventUpdated={(updated) => {
+            if (updated?.id) {
+              setGoogleCalendarEvents((prev) =>
+                prev.map((evt) => {
+                  const r = evt?.resource;
+                  if (
+                    r?.id === updated.id &&
+                    (!updated.calendarId || !r?.calendarId || r.calendarId === updated.calendarId)
+                  ) {
+                    return {
+                      ...evt,
+                      title: updated.summary || evt.title,
+                      start: updated.start ? new Date(updated.start) : evt.start,
+                      end: updated.end ? new Date(updated.end) : evt.end,
+                      allDay: Boolean(updated.allDay),
+                      resource: { ...r, ...updated },
+                    };
+                  }
+                  return evt;
+                })
+              );
+            }
+            fetchGoogleCalendarEvents();
+          }}
+          onGoogleEventDeleted={(deletedId, calendarId) => {
+            if (deletedId) {
+              setGoogleCalendarEvents((prev) =>
+                prev.filter((evt) => {
+                  const r = evt?.resource;
+                  if (r?.id !== deletedId) return true;
+                  if (calendarId && r?.calendarId && r.calendarId !== calendarId) return true;
+                  return false;
+                })
+              );
             }
             fetchGoogleCalendarEvents();
           }}

@@ -21,7 +21,11 @@ import OpenInNewIcon from "@material-ui/icons/OpenInNew";
 import moment from "moment";
 import { Link as RouterLink } from "react-router-dom";
 import activitiesService from "../../services/activitiesService";
-import { importCalendarEventToActivity } from "../../services/googleWorkspaceService";
+import {
+  deleteCalendarEvent,
+  importCalendarEventToActivity,
+  updateCalendarEvent,
+} from "../../services/googleWorkspaceService";
 import api from "../../services/api";
 import { toast } from "react-toastify";
 import toastError from "../../errors/toastError";
@@ -299,6 +303,8 @@ const EventDetailsModal = ({
   onActivityUpdated,
   onActivityDeleted,
   onGoogleEventImported,
+  onGoogleEventUpdated,
+  onGoogleEventDeleted,
   googleCalendarMeta = {},
 }) => {
   const classes = useStyles();
@@ -358,7 +364,7 @@ const EventDetailsModal = ({
   const waBodyRef = useRef(null);
   const [importingGoogle, setImportingGoogle] = useState(false);
 
-  const canEditInline = isActivityEvent;
+  const canEditInline = isActivityEvent || isGoogleCalendar;
 
   const googleEnd = isGoogleCalendar ? res.end || event?.end : null;
   const googleHtmlLink = isGoogleCalendar ? res.htmlLink : null;
@@ -390,7 +396,7 @@ const EventDetailsModal = ({
     const endWhen = isActivityEvent ? res.dateEnd || when : googleEnd || when;
     setForm({
       title: title || "",
-      description: res.description || "",
+      description: cleanActivityDescription(res.description || ""),
       dateStart: toDateInputValue(when),
       dateEnd: toDateInputValue(endWhen),
       timeStart: toTimeInputValue(when, "start"),
@@ -470,7 +476,11 @@ const EventDetailsModal = ({
   const handleField = (f) => (e) => setForm((p) => ({ ...p, [f]: e.target.value }));
 
   const handleSave = async () => {
-    if (!isActivityEvent) return;
+    if (!canEditInline) return;
+    if (!String(form.title || "").trim()) {
+      toast.error("Informe o título do evento.");
+      return;
+    }
     const deadlineErr = validateDeadlineRange(
       form.dateStart,
       form.dateEnd,
@@ -483,11 +493,32 @@ const EventDetailsModal = ({
     }
     try {
       setSaving(true);
+      const startIso = dateInputToStartISO(form.dateStart, form.timeStart);
+      const endIso = dateInputToEndISO(form.dateEnd, form.timeEnd);
+
+      if (isGoogleCalendar) {
+        const updated = await updateCalendarEvent(res.id, {
+          calendarId: res.calendarId,
+          connectionId: res.connectionId || googleCalendarMeta?.connectionId,
+          summary: String(form.title || "").trim(),
+          description: form.description || "",
+          location: form.location || "",
+          start: startIso,
+          end: endIso,
+        });
+        toast.success("Evento atualizado no Google Calendar.");
+        onGoogleEventUpdated &&
+          onGoogleEventUpdated({ ...(res || {}), ...(updated || {}) });
+        setEditMode(false);
+        onClose && onClose();
+        return;
+      }
+
       const payload = {
         title: form.title,
         description: form.description,
-        date: dateInputToStartISO(form.dateStart, form.timeStart),
-        dateEnd: dateInputToEndISO(form.dateEnd, form.timeEnd),
+        date: startIso,
+        dateEnd: endIso,
         location: form.location,
         address: form.address,
         phone: form.phone,
@@ -506,6 +537,24 @@ const EventDetailsModal = ({
   };
 
   const handleDelete = async () => {
+    if (isGoogleCalendar) {
+      try {
+        if (!window.confirm("Excluir este evento do Google Calendar? Esta ação não pode ser desfeita.")) {
+          return;
+        }
+        await deleteCalendarEvent(res.id, {
+          calendarId: res.calendarId,
+          connectionId: res.connectionId || googleCalendarMeta?.connectionId,
+        });
+        toast.success("Evento excluído do Google Calendar.");
+        onGoogleEventDeleted && onGoogleEventDeleted(res.id, res.calendarId);
+        onClose && onClose();
+      } catch (err) {
+        toastError(err);
+      }
+      return;
+    }
+
     if (isActivityEvent) {
       try {
         if (!window.confirm("Excluir este evento? Esta ação não pode ser desfeita.")) return;
@@ -518,6 +567,7 @@ const EventDetailsModal = ({
       }
     } else {
       if (onDeleteSchedule) {
+        if (!window.confirm("Excluir este agendamento? Esta ação não pode ser desfeita.")) return;
         onDeleteSchedule(res.id);
         onClose && onClose();
       }
@@ -970,7 +1020,7 @@ const EventDetailsModal = ({
                 size="small"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12} sm={isGoogleCalendar ? 12 : 6}>
               <TextField
                 label="Local"
                 value={form.location}
@@ -980,36 +1030,40 @@ const EventDetailsModal = ({
                 size="small"
               />
             </Grid>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                label="Endereço"
-                value={form.address}
-                onChange={handleField("address")}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                label="Telefone"
-                value={form.phone}
-                onChange={handleField("phone")}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-            <Grid item xs={12} sm={6}>
-              <TextField
-                label="Link"
-                value={form.link}
-                onChange={handleField("link")}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
+            {!isGoogleCalendar && (
+              <>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Endereço"
+                    value={form.address}
+                    onChange={handleField("address")}
+                    fullWidth
+                    variant="outlined"
+                    size="small"
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Telefone"
+                    value={form.phone}
+                    onChange={handleField("phone")}
+                    fullWidth
+                    variant="outlined"
+                    size="small"
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Link"
+                    value={form.link}
+                    onChange={handleField("link")}
+                    fullWidth
+                    variant="outlined"
+                    size="small"
+                  />
+                </Grid>
+              </>
+            )}
           </Grid>
         )}
         </Box>
@@ -1018,6 +1072,12 @@ const EventDetailsModal = ({
       <Box className={classes.footer}>
         {!editMode && isGoogleCalendar && (
           <>
+            <Button onClick={() => setEditMode(true)} color="primary" variant="outlined">
+              Editar
+            </Button>
+            <Button onClick={handleDelete} color="secondary">
+              Excluir
+            </Button>
             {googleHtmlLink && (
               <Button
                 href={googleHtmlLink}

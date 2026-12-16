@@ -3,7 +3,10 @@ import * as Yup from "yup";
 import AppError from "../../errors/AppError";
 import Schedule from "../../models/Schedule";
 import ShowService from "./ShowService";
-import { syncScheduleToGoogleCalendar } from "../GoogleWorkspaceServices/googleCalendarSyncService";
+import {
+  preserveGoogleSyncMarkers,
+  syncScheduleToGoogleCalendar
+} from "../GoogleWorkspaceServices/googleCalendarSyncService";
 
 interface ScheduleData {
   id?: number;
@@ -77,7 +80,7 @@ const UpdateUserService = async ({
   }
 
   await schedule.update({
-    body,
+    body: preserveGoogleSyncMarkers(schedule.body, body),
     sendAt,
     sentAt,
     contactId,
