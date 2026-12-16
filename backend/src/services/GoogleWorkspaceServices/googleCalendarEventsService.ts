@@ -5,6 +5,14 @@ import GoogleWorkspaceConnection from "../../models/GoogleWorkspaceConnection";
 import { getAuthorizedGoogleClient } from "./googleOAuthService";
 import Activity from "../../models/Activity";
 
+export type GoogleCalendarListItemDto = {
+  id: string;
+  summary: string;
+  backgroundColor: string;
+  foregroundColor: string;
+  primary: boolean;
+};
+
 export type GoogleCalendarEventDto = {
   id: string;
   summary: string;
@@ -15,6 +23,28 @@ export type GoogleCalendarEventDto = {
   end: string;
   status?: string;
   allDay: boolean;
+  calendarId?: string;
+  calendarSummary?: string;
+  calendarColor?: string;
+  backgroundColor?: string;
+  foregroundColor?: string;
+  colorId?: string;
+  eventColor?: string;
+};
+
+/** Paleta padrão do Google Calendar para colorId de eventos (1..11) caso colors.get falhe. */
+const GOOGLE_EVENT_COLOR_FALLBACK: Record<string, { background: string; foreground: string }> = {
+  "1": { background: "#a4bdfc", foreground: "#1d1d1d" },
+  "2": { background: "#7ae7bf", foreground: "#1d1d1d" },
+  "3": { background: "#dbadff", foreground: "#1d1d1d" },
+  "4": { background: "#ff887c", foreground: "#1d1d1d" },
+  "5": { background: "#fbd75b", foreground: "#1d1d1d" },
+  "6": { background: "#ffb878", foreground: "#1d1d1d" },
+  "7": { background: "#46d6db", foreground: "#1d1d1d" },
+  "8": { background: "#e1e1e1", foreground: "#1d1d1d" },
+  "9": { background: "#5484ed", foreground: "#ffffff" },
+  "10": { background: "#51b749", foreground: "#ffffff" },
+  "11": { background: "#dc2127", foreground: "#ffffff" }
 };
 
 const ALL_DAY_TZ_OFFSET = "-03:00";
@@ -108,6 +138,7 @@ export async function listGoogleCalendarEventsForCompany(params: {
   connectionId?: number;
   accountEmail?: string;
   accountName?: string;
+  calendars: GoogleCalendarListItemDto[];
   events: GoogleCalendarEventDto[];
 }> {
   const connection = await resolveGoogleCalendarConnection(
@@ -116,7 +147,7 @@ export async function listGoogleCalendarEventsForCompany(params: {
   );
 
   if (!connection) {
-    return { connected: false, events: [] };
+    return { connected: false, calendars: [], events: [] };
   }
 
   const result = await listEventsForConnection(connection, {
@@ -132,6 +163,7 @@ export async function listGoogleCalendarEventsForCompany(params: {
     connectionId: connection.id,
     accountEmail: connection.accountEmail,
     accountName: connection.accountName,
+    calendars: result.calendars,
     events: result.events
   };
 }
@@ -149,9 +181,9 @@ async function listEventsForConnection(
   const auth = await getAuthorizedGoogleClient(connection);
   const calendar = google.calendar({ version: "v3", auth });
 
-  // Busca também agendas secundárias da mesma conta Google (ex.: agendas por unidade/chalé),
+  // Busca todas as agendas da conta Google com nome e cor,
   // ignorando calendários de feriados e aniversários/contatos do sistema.
-  const calendarIds = new Set<string>(["primary"]);
+  const calendarsMap = new Map<string, GoogleCalendarListItemDto>();
   try {
     const calList = await calendar.calendarList.list({
       minAccessRole: "reader"
@@ -166,19 +198,61 @@ async function listEventsForConnection(
       ) {
         continue;
       }
-      calendarIds.add(id);
+      calendarsMap.set(id, {
+        id,
+        summary: String(cal.summaryOverride || cal.summary || id),
+        backgroundColor: String(cal.backgroundColor || "#4285F4"),
+        foregroundColor: String(cal.foregroundColor || "#FFFFFF"),
+        primary: Boolean(cal.primary)
+      });
     }
   } catch {
-    // Fallback seguro apenas para "primary"
+    // Fallback seguro abaixo para "primary"
+  }
+
+  if (calendarsMap.size === 0) {
+    calendarsMap.set("primary", {
+      id: "primary",
+      summary: connection.accountEmail || "Agenda principal",
+      backgroundColor: "#4285F4",
+      foregroundColor: "#FFFFFF",
+      primary: true
+    });
+  }
+
+  const calendars = Array.from(calendarsMap.values()).sort((a, b) => {
+    if (a.primary && !b.primary) return -1;
+    if (!a.primary && b.primary) return 1;
+    return a.summary.localeCompare(b.summary, "pt-BR");
+  });
+
+  let eventPalette: Record<string, { background: string; foreground: string }> = {
+    ...GOOGLE_EVENT_COLOR_FALLBACK
+  };
+  try {
+    const colorsRes = await calendar.colors.get();
+    const evColors = colorsRes.data?.event;
+    if (evColors && typeof evColors === "object") {
+      for (const [key, val] of Object.entries(evColors)) {
+        if (val?.background) {
+          eventPalette[key] = {
+            background: val.background,
+            foreground: val.foreground || "#1d1d1d"
+          };
+        }
+      }
+    }
+  } catch {
+    // Usa paleta padrão GOOGLE_EVENT_COLOR_FALLBACK
   }
 
   const perCalendarMax = params.maxResults || 250;
   const collected = new Map<string, GoogleCalendarEventDto>();
 
-  for (const calId of calendarIds) {
+  for (const cal of calendars) {
     try {
       const { data } = await calendar.events.list({
-        calendarId: calId,
+        calendarId: cal.id,
         timeMin: params.timeMin,
         timeMax: params.timeMax,
         maxResults: perCalendarMax,
@@ -189,9 +263,15 @@ async function listEventsForConnection(
       for (const ev of data.items || []) {
         if (ev.status === "cancelled") continue;
         const evId = String(ev.id || "");
-        if (!evId || collected.has(evId)) continue;
+        const dedupKey = `${cal.id}::${evId}`;
+        if (!evId || collected.has(dedupKey)) continue;
         const { start, end, allDay } = parseEventTimes(ev);
-        collected.set(evId, {
+        const evColorId = ev.colorId ? String(ev.colorId) : undefined;
+        const overrideColor = evColorId ? eventPalette[evColorId] : undefined;
+        const backgroundColor = overrideColor?.background || cal.backgroundColor;
+        const foregroundColor = overrideColor?.foreground || cal.foregroundColor;
+
+        collected.set(dedupKey, {
           id: evId,
           summary: ev.summary || "(Sem título)",
           description: ev.description || "",
@@ -200,7 +280,14 @@ async function listEventsForConnection(
           start,
           end,
           status: ev.status,
-          allDay
+          allDay,
+          calendarId: cal.id,
+          calendarSummary: cal.summary,
+          calendarColor: cal.backgroundColor,
+          backgroundColor,
+          foregroundColor,
+          colorId: evColorId,
+          eventColor: backgroundColor
         });
       }
     } catch {
@@ -214,6 +301,7 @@ async function listEventsForConnection(
 
   return {
     accountEmail: connection.accountEmail,
+    calendars,
     events
   };
 }
@@ -275,7 +363,7 @@ export async function importGoogleCalendarEventAsActivity(params: {
     date: new Date(ev.start),
     location: ev.location || "",
     link: ev.htmlLink || "",
-    eventColor: "#4285F4",
+    eventColor: ev.backgroundColor || ev.calendarColor || "#4285F4",
     companyId: params.companyId,
     userId: params.userId,
     owner: connection.accountEmail

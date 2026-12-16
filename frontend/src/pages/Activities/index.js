@@ -38,6 +38,10 @@ import Table from "../../components/ResponsiveTable";
 import Autocomplete from "@material-ui/lab/Autocomplete";
 import api from "../../services/api";
 import { listSchedulesCalendarEvents } from "../../services/googleWorkspaceService";
+import {
+  getGoogleCalendarEventStyle,
+  resolveGoogleEventColor,
+} from "../../utils/googleCalendarColors";
 
 import { Calendar, momentLocalizer } from 'react-big-calendar';
 import moment from 'moment';
@@ -345,14 +349,10 @@ const ActivitiesCalendar = ({ activities, onCreate }) => {
   const eventPropGetter = (event) => {
     if (event?.resource?.kind === "google-calendar") {
       return {
-        style: {
-          backgroundColor: "#E8F0FE",
-          border: "1px solid #4285F4",
-          color: "#174EA6",
-          borderRadius: 10,
-          padding: "6px 8px",
-          fontSize: 12
-        }
+        style: getGoogleCalendarEventStyle(
+          resolveGoogleEventColor(event.resource),
+          theme.palette.type === "dark"
+        )
       };
     }
     const now = new Date();

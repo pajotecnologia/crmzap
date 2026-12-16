@@ -1,10 +1,14 @@
 import React from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { GoogleCalendarBrandIcon } from "../BrainMcpDialog/BrainMcpBrandIcons";
+import { normalizeGoogleHex } from "../../utils/googleCalendarColors";
 
 export default function GoogleCalendarSyncPanel({
   connected,
   accountEmail,
+  calendars = [],
+  hiddenCalendarIds = [],
+  onToggleCalendar,
   showGoogleCalendar,
   onToggleShow,
   onSyncNow,
@@ -13,6 +17,8 @@ export default function GoogleCalendarSyncPanel({
   eventCount = 0,
   isDark = false,
 }) {
+  const hiddenSet = new Set(hiddenCalendarIds || []);
+
   return (
     <div className={`google-sync-panel${isDark ? " google-sync-panel--dark" : ""}`}>
       <div className="google-sync-panel__header">
@@ -64,6 +70,45 @@ export default function GoogleCalendarSyncPanel({
               <span className="google-sync-panel__switch-slider" />
             </span>
           </label>
+          {showGoogleCalendar && Array.isArray(calendars) && calendars.length > 0 ? (
+            <div className="google-sync-panel__calendars">
+              <span className="google-sync-panel__calendars-title">
+                Agendas ({calendars.length})
+              </span>
+              <div className="google-sync-panel__calendars-list">
+                {calendars.map((cal) => {
+                  const color = normalizeGoogleHex(cal.backgroundColor);
+                  const visible = !hiddenSet.has(cal.id);
+                  return (
+                    <label
+                      key={cal.id}
+                      className={`google-sync-panel__cal-row${
+                        visible ? "" : " google-sync-panel__cal-row--off"
+                      }`}
+                      title={cal.summary}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={visible}
+                        onChange={() =>
+                          typeof onToggleCalendar === "function" &&
+                          onToggleCalendar(cal.id)
+                        }
+                        className="google-sync-panel__cal-check"
+                      />
+                      <span
+                        className="google-sync-panel__cal-swatch"
+                        style={{ backgroundColor: color }}
+                      />
+                      <span className="google-sync-panel__cal-name">
+                        {cal.summary}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           {typeof onSyncNow === "function" ? (
             <button
               type="button"

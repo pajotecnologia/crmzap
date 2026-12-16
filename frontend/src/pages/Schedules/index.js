@@ -46,6 +46,10 @@ import GoogleCalendarSyncPanel from "../../components/Schedules/GoogleCalendarSy
 import { coerceToDate, isDeadlineExpired } from "../../utils/deadlineDates";
 import { extractScheduleSlotMinutes } from "../../utils/cleanActivityDescription";
 import { isFreeTrialUser } from "../../helpers/trialIntegrationFilter";
+import {
+  getGoogleCalendarEventStyle,
+  resolveGoogleEventColor,
+} from "../../utils/googleCalendarColors";
 
 // Defina a função getUrlParam antes de usá-la
 function getUrlParam(paramName) {
@@ -106,7 +110,9 @@ const DayEventsModal = ({ open, onClose, date, events, onSelectEvent }) => {
   const eventCount = events.length;
 
   const getEventColor = (evt) => {
-    if (evt?.resource?.kind === "google-calendar") return "#4285F4";
+    if (evt?.resource?.kind === "google-calendar") {
+      return resolveGoogleEventColor(evt.resource);
+    }
     const custom = evt?.resource?.eventColor;
     if (custom) return custom;
     const text = `${evt?.resource?.type || ""} ${evt?.resource?.category || ""} ${evt?.resource?.title || ""} ${evt?.resource?.body || ""}`.toLowerCase();
@@ -299,7 +305,9 @@ const Schedules = () => {
   const [googleCalendarMeta, setGoogleCalendarMeta] = useState({
     connected: false,
     accountEmail: "",
+    calendars: [],
   });
+  const [hiddenGoogleCalendarIds, setHiddenGoogleCalendarIds] = useState([]);
   const [syncingGoogleCalendar, setSyncingGoogleCalendar] = useState(false);
   const [googleCalendarError, setGoogleCalendarError] = useState("");
   const [showGoogleCalendar, setShowGoogleCalendar] = useState(() => {
@@ -581,6 +589,7 @@ const Schedules = () => {
         connected: Boolean(data?.connected),
         accountEmail: data?.accountEmail || "",
         connectionId: data?.connectionId,
+        calendars: Array.isArray(data?.calendars) ? data.calendars : [],
       });
       const mapped = (data?.events || []).map((ev) => ({
         title: ev.summary || "(Sem título)",
@@ -644,13 +653,23 @@ const Schedules = () => {
     return ids;
   }, [schedules, visibleActivities]);
 
-  const visibleGoogleCalendarEvents = useMemo(
-    () =>
-      googleCalendarEvents.filter(
-        (evt) => !evt?.resource?.id || !linkedGoogleEventIds.has(String(evt.resource.id))
-      ),
-    [googleCalendarEvents, linkedGoogleEventIds]
-  );
+  const handleToggleGoogleCalendarId = useCallback((calendarId) => {
+    setHiddenGoogleCalendarIds((prev) =>
+      prev.includes(calendarId)
+        ? prev.filter((id) => id !== calendarId)
+        : [...prev, calendarId]
+    );
+  }, []);
+
+  const visibleGoogleCalendarEvents = useMemo(() => {
+    const hiddenSet = new Set(hiddenGoogleCalendarIds);
+    return googleCalendarEvents.filter((evt) => {
+      const res = evt?.resource;
+      if (res?.id && linkedGoogleEventIds.has(String(res.id))) return false;
+      if (res?.calendarId && hiddenSet.has(res.calendarId)) return false;
+      return true;
+    });
+  }, [googleCalendarEvents, linkedGoogleEventIds, hiddenGoogleCalendarIds]);
 
   const handleCalendarNavigate = useCallback((date) => {
     const m = moment(date);
@@ -672,35 +691,35 @@ const Schedules = () => {
   };
 
   const eventPropGetter = (event) => {
+    const isDark = muiTheme.palette.type === "dark";
     const s = event?.resource;
     if (s?.kind === "google-calendar") {
       return {
-        style: {
-          backgroundColor: "#E8F0FE",
-          border: "1px solid #4285F4",
-          color: "#174EA6",
-          borderRadius: 10,
-          padding: "6px 8px",
-          fontSize: 12,
-        },
+        style: getGoogleCalendarEventStyle(resolveGoogleEventColor(s), isDark),
       };
     }
     const custom = s?.eventColor;
     if (custom) {
-      const txt =
-        custom === "#D1FAE5" ? "#065F46" :
-        custom === "#EDE9FE" ? "#5B21B6" :
-        custom === "#FEF3C7" ? "#92400E" :
-        custom === "#FEE2E2" ? "#991B1B" : "#1E40AF";
+      const presetMap = {
+        "#D1FAE5": "#065F46",
+        "#EDE9FE": "#5B21B6",
+        "#FEF3C7": "#92400E",
+        "#FEE2E2": "#991B1B",
+      };
+      if (presetMap[custom]) {
+        return {
+          style: {
+            backgroundColor: custom,
+            border: `1px solid ${custom}`,
+            color: presetMap[custom],
+            borderRadius: 10,
+            padding: "6px 8px",
+            fontSize: 12,
+          },
+        };
+      }
       return {
-        style: {
-          backgroundColor: custom,
-          border: `1px solid ${custom}`,
-          color: txt,
-          borderRadius: 10,
-          padding: "6px 8px",
-          fontSize: 12
-        }
+        style: getGoogleCalendarEventStyle(custom, isDark),
       };
     }
     const cat = classifySchedule(s || {});
@@ -919,6 +938,9 @@ const Schedules = () => {
                   <GoogleCalendarSyncPanel
                     connected={googleCalendarMeta.connected}
                     accountEmail={googleCalendarMeta.accountEmail}
+                    calendars={googleCalendarMeta.calendars}
+                    hiddenCalendarIds={hiddenGoogleCalendarIds}
+                    onToggleCalendar={handleToggleGoogleCalendarId}
                     showGoogleCalendar={showGoogleCalendar}
                     onToggleShow={setShowGoogleCalendar}
                     onSyncNow={fetchGoogleCalendarEvents}

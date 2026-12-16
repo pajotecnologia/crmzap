@@ -40,6 +40,7 @@ import {
 } from "../../utils/deadlineDates";
 import { cleanActivityDescription } from "../../utils/cleanActivityDescription";
 import DeadlineRangeFields from "../DeadlineRangeFields";
+import { resolveGoogleEventColor } from "../../utils/googleCalendarColors";
 
 const useStyles = makeStyles((theme) => ({
   drawerPaper: {
@@ -606,8 +607,15 @@ const EventDetailsModal = ({
           <>
             <Chip
               size="small"
-              label="Google Calendar"
+              label={
+                res.calendarSummary
+                  ? `Google Calendar · ${res.calendarSummary}`
+                  : "Google Calendar"
+              }
               className={classes.googleCalendarChip}
+              style={{
+                borderLeft: `4px solid ${resolveGoogleEventColor(res)}`,
+              }}
             />
             {googleCalendarMeta.accountEmail && (
               <Typography
