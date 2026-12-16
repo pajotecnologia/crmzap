@@ -11,11 +11,11 @@ export const coerceToDate = (value) => {
   return new Date();
 };
 
-/** Converte ISO/Date para input type="date" (YYYY-MM-DD). */
+/** Converte ISO/Date para input type="date" (YYYY-MM-DD) preservando fuso local em timestamps. */
 export const toDateInputValue = (value) => {
   if (!value) return "";
-  const s = String(value);
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   try {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return "";

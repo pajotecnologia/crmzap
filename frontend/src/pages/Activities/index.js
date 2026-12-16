@@ -324,9 +324,12 @@ const ActivitiesCalendar = ({ activities, onCreate }) => {
   };
   const events = useMemo(() => {
     const linkedIds = new Set();
+    const crmActivityIds = new Set();
     activities.forEach(a => {
-      const m = String(a?.description || "").match(/\[google-calendar:([^\]]+)\]/);
-      if (m && m[1]) linkedIds.add(m[1]);
+      if (a?.id != null) crmActivityIds.add(Number(a.id));
+      if (a?.googleEventId) linkedIds.add(String(a.googleEventId));
+      const m = String(a?.description || "").match(/\[google-calendar:([^\]]+)\]/i);
+      if (m && m[1]) linkedIds.add(String(m[1]));
     });
     const crmEvents = activities.map(a => ({
       title: a.title,
@@ -336,7 +339,17 @@ const ActivitiesCalendar = ({ activities, onCreate }) => {
       resource: a
     }));
     const gcalEvents = googleEvents
-      .filter(ev => !ev?.id || !linkedIds.has(String(ev.id)))
+      .filter(ev => {
+        if (ev?.id && linkedIds.has(String(ev.id))) return false;
+        if (
+          ev?.crmEntityType === "activity" &&
+          ev?.crmEntityId != null &&
+          crmActivityIds.has(Number(ev.crmEntityId))
+        ) {
+          return false;
+        }
+        return true;
+      })
       .map(ev => ({
         title: ev.summary || "(Sem título)",
         start: new Date(ev.start),

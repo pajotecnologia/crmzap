@@ -369,7 +369,7 @@ const EventDetailsModal = ({
   const googleEnd = isGoogleCalendar ? res.end || event?.end : null;
   const googleHtmlLink = isGoogleCalendar ? res.htmlLink : null;
   const googleDescription = isGoogleCalendar
-    ? res.description || ""
+    ? cleanActivityDescription(res.description || "")
     : "";
 
   const handleImportGoogleEvent = async () => {

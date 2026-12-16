@@ -95,7 +95,7 @@ const CreateService = async (data: Data): Promise<Activity> => {
     // Coluna projectId ou tabela Projects pode não existir se migrações estiverem pendentes
   }
 
-  syncActivityToGoogleCalendar(record).catch(() => {});
+  await syncActivityToGoogleCalendar(record).catch(() => {});
 
   return record;
 };

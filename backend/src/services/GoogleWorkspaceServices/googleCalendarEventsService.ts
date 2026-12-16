@@ -30,6 +30,8 @@ export type GoogleCalendarEventDto = {
   foregroundColor?: string;
   colorId?: string;
   eventColor?: string;
+  crmEntityType?: string;
+  crmEntityId?: number;
 };
 
 /** Paleta padrão do Google Calendar para colorId de eventos (1..11) caso colors.get falhe. */
@@ -270,11 +272,15 @@ async function listEventsForConnection(
         const overrideColor = evColorId ? eventPalette[evColorId] : undefined;
         const backgroundColor = overrideColor?.background || cal.backgroundColor;
         const foregroundColor = overrideColor?.foreground || cal.foregroundColor;
+        const rawDescription = String(ev.description || "");
+        const crmSyncMatch = rawDescription.match(
+          /\[google-calendar-sync:(\w+):(\d+)\]/i
+        );
 
         collected.set(dedupKey, {
           id: evId,
           summary: ev.summary || "(Sem título)",
-          description: ev.description || "",
+          description: rawDescription,
           location: ev.location || "",
           htmlLink: ev.htmlLink || "",
           start,
@@ -287,7 +293,9 @@ async function listEventsForConnection(
           backgroundColor,
           foregroundColor,
           colorId: evColorId,
-          eventColor: backgroundColor
+          eventColor: backgroundColor,
+          crmEntityType: crmSyncMatch ? crmSyncMatch[1].toLowerCase() : undefined,
+          crmEntityId: crmSyncMatch ? Number(crmSyncMatch[2]) : undefined
         });
       }
     } catch {

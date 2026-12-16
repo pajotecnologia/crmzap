@@ -450,6 +450,7 @@ const Schedules = () => {
       }
       return [saved, ...prev];
     });
+    fetchGoogleCalendarEvents();
   };
 
   const handleSelectEvent = (evt) => {
@@ -642,16 +643,25 @@ const Schedules = () => {
     };
   }, [fetchGoogleCalendarEvents, showGoogleCalendar]);
 
-  const linkedGoogleEventIds = useMemo(() => {
-    const ids = new Set();
+  const linkedGoogleLinks = useMemo(() => {
+    const googleEventIds = new Set();
+    const crmActivityIds = new Set();
+    const crmScheduleIds = new Set();
     const extract = (text) => {
       if (!text) return;
-      const m = String(text).match(/\[google-calendar:([^\]]+)\]/);
-      if (m && m[1]) ids.add(m[1]);
+      const m = String(text).match(/\[google-calendar:([^\]]+)\]/i);
+      if (m && m[1]) googleEventIds.add(String(m[1]));
     };
-    schedules.forEach((s) => extract(s?.body));
-    visibleActivities.forEach((a) => extract(a?.description));
-    return ids;
+    schedules.forEach((s) => {
+      if (s?.id != null) crmScheduleIds.add(Number(s.id));
+      extract(s?.body);
+    });
+    visibleActivities.forEach((a) => {
+      if (a?.id != null) crmActivityIds.add(Number(a.id));
+      if (a?.googleEventId) googleEventIds.add(String(a.googleEventId));
+      extract(a?.description);
+    });
+    return { googleEventIds, crmActivityIds, crmScheduleIds };
   }, [schedules, visibleActivities]);
 
   const handleToggleGoogleCalendarId = useCallback((calendarId) => {
@@ -664,13 +674,28 @@ const Schedules = () => {
 
   const visibleGoogleCalendarEvents = useMemo(() => {
     const hiddenSet = new Set(hiddenGoogleCalendarIds);
+    const { googleEventIds, crmActivityIds, crmScheduleIds } = linkedGoogleLinks;
     return googleCalendarEvents.filter((evt) => {
       const res = evt?.resource;
-      if (res?.id && linkedGoogleEventIds.has(String(res.id))) return false;
+      if (res?.id && googleEventIds.has(String(res.id))) return false;
+      if (
+        res?.crmEntityType === "activity" &&
+        res?.crmEntityId != null &&
+        crmActivityIds.has(Number(res.crmEntityId))
+      ) {
+        return false;
+      }
+      if (
+        res?.crmEntityType === "schedule" &&
+        res?.crmEntityId != null &&
+        crmScheduleIds.has(Number(res.crmEntityId))
+      ) {
+        return false;
+      }
       if (res?.calendarId && hiddenSet.has(res.calendarId)) return false;
       return true;
     });
-  }, [googleCalendarEvents, linkedGoogleEventIds, hiddenGoogleCalendarIds]);
+  }, [googleCalendarEvents, linkedGoogleLinks, hiddenGoogleCalendarIds]);
 
   const handleCalendarNavigate = useCallback((date) => {
     const m = moment(date);

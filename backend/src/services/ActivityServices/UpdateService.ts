@@ -54,7 +54,7 @@ const UpdateService = async (data: Data): Promise<Activity> => {
     include: [{ model: Project, as: "project", attributes: ["id", "name"] }]
   });
 
-  syncActivityToGoogleCalendar(record).catch(() => {});
+  await syncActivityToGoogleCalendar(record).catch(() => {});
 
   return record;
 };

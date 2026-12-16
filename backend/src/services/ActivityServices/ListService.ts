@@ -3,6 +3,12 @@ import Activity from "../../models/Activity";
 import Company from "../../models/Company";
 import Project from "../../models/Project";
 
+function extractGoogleEventId(text?: string | null): string | null {
+  if (!text) return null;
+  const m = String(text).match(/\[google-calendar:([^\]]+)\]/i);
+  return m && m[1] ? m[1] : null;
+}
+
 function stripSyncMarkers(text?: string | null): string {
   if (!text) return "";
   return String(text)
@@ -10,6 +16,16 @@ function stripSyncMarkers(text?: string | null): string {
     .replace(/\[google-calendar:[^\]]+\]/gi, "")
     .replace(/\s{2,}/g, " ")
     .trim();
+}
+
+function serializeActivityRow(r: Activity): Record<string, unknown> {
+  const row = r.get({ plain: true }) as Record<string, unknown>;
+  const rawDescription = row.description as string | null | undefined;
+  return {
+    ...row,
+    googleEventId: extractGoogleEventId(rawDescription),
+    description: stripSyncMarkers(rawDescription)
+  };
 }
 
 interface Request {
@@ -95,12 +111,7 @@ const ListService = async ({
     });
 
     const hasMore = count > offset + rows.length;
-    const activities = rows.map((r) => r.get({ plain: true }) as Record<string, unknown>).map(
-      (row) => ({
-        ...row,
-        description: stripSyncMarkers(row.description as string)
-      })
-    );
+    const activities = rows.map(serializeActivityRow);
 
     return {
       activities: activities as unknown as Activity[],
@@ -141,12 +152,7 @@ const ListService = async ({
       });
 
       const hasMore = count > offset + rows.length;
-      const activities = rows.map((r) => r.get({ plain: true }) as Record<string, unknown>).map(
-        (row) => ({
-          ...row,
-          description: stripSyncMarkers(row.description as string)
-        })
-      );
+      const activities = rows.map(serializeActivityRow);
 
       return {
         activities: activities as unknown as Activity[],

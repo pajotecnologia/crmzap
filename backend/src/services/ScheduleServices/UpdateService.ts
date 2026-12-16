@@ -105,7 +105,7 @@ const UpdateUserService = async ({
   });
 
   await schedule.reload();
-  syncScheduleToGoogleCalendar(schedule).catch(() => {});
+  await syncScheduleToGoogleCalendar(schedule).catch(() => {});
   return schedule;
 };
 
