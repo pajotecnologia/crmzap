@@ -22,14 +22,16 @@ const store = async (req: Request, res: Response): Promise<Response> => {
     });
   }
 
-  if (whatsapp.channel !== "whatsapp" && whatsapp.channel !== "whatsapp_oficial") {
+  const isWhatsappWeb = !whatsapp.channel || whatsapp.channel === "whatsapp";
+
+  if (!isWhatsappWeb && whatsapp.channel !== "whatsapp_oficial") {
     return res.status(400).json({
       error: "Tipo de conexão sem sessão WhatsApp (QR Code)."
     });
   }
 
   // Se a conexão estava desconectada ou pendente sem QR code, limpa credenciais obsoletas para permitir nova leitura
-  if (whatsapp.channel === "whatsapp" && whatsapp.status !== "CONNECTED" && !whatsapp.qrcode) {
+  if (isWhatsappWeb && whatsapp.status !== "CONNECTED" && !whatsapp.qrcode) {
     try {
       await removeWbot(whatsapp.id, false);
       await DeleteBaileysService(whatsapp.id);
@@ -50,9 +52,11 @@ const update = async (req: Request, res: Response): Promise<Response> => {
 
   const whatsapp = await ShowWhatsAppService(whatsappId, companyId, undefined, +userId);
 
-  if (whatsapp.channel === "whatsapp") {
+  const isWhatsappWeb = !whatsapp.channel || whatsapp.channel === "whatsapp";
+
+  if (isWhatsappWeb) {
     try {
-      await removeWbot(whatsapp.id, true);
+      await removeWbot(whatsapp.id, whatsapp.status === "CONNECTED");
     } catch (err) {
       // ignore
     }
@@ -88,9 +92,12 @@ const remove = async (req: Request, res: Response): Promise<Response> => {
   console.log("DISCONNECTING SESSION", whatsappId);
   const whatsapp = await ShowWhatsAppService(whatsappId, companyId, undefined, +userId);
 
-  if (whatsapp.channel === "whatsapp") {
+  const isWhatsappWeb = !whatsapp.channel || whatsapp.channel === "whatsapp";
+
+  if (isWhatsappWeb) {
+    const shouldLogout = whatsapp.status === "CONNECTED";
     try {
-      await removeWbot(whatsapp.id, true);
+      await removeWbot(whatsapp.id, shouldLogout);
     } catch (err) {
       // ignore
     }
@@ -103,7 +110,11 @@ const remove = async (req: Request, res: Response): Promise<Response> => {
     }
 
     await whatsapp.update({ status: "DISCONNECTED", session: "", qrcode: "" });
+  } else if (whatsapp.channel === "whatsapp_oficial") {
+    await whatsapp.update({ status: "DISCONNECTED" });
+  }
 
+  if (isWhatsappWeb || whatsapp.channel === "whatsapp_oficial") {
     try {
       const io = getIO();
       io.of("/" + String(whatsapp.companyId)).emit(`company-${whatsapp.companyId}-whatsappSession`, {

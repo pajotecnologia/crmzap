@@ -277,6 +277,7 @@ const ConnectionsTypePage = () => {
   const [transferProgressModalOpen, setTransferProgressModalOpen] = useState(false);
   const [transferProgress, setTransferProgress] = useState({ current: 0, total: 0, percentage: 0 });
   const [syncingTemplatesId, setSyncingTemplatesId] = useState(null);
+  const [cancellingWhatsAppId, setCancellingWhatsAppId] = useState(null);
 
   const { user, socket } = useContext(AuthContext);
   const companyId = user?.companyId;
@@ -517,6 +518,22 @@ const ConnectionsTypePage = () => {
       await api.put(`/whatsappsession/${whatsAppId}`);
     } catch (err) {
       toastError(err);
+    }
+  };
+
+  const handleCancelWhatsAppSession = async (whatsAppId) => {
+    if (cancellingWhatsAppId != null) return;
+    setCancellingWhatsAppId(whatsAppId);
+    try {
+      await api.delete(`/whatsappsession/${whatsAppId}`);
+      toast.success("Tentativa de conexão cancelada. Você já pode tentar novamente.");
+      if (typeof fetchWhatsApps === "function") {
+        await fetchWhatsApps({ silent: true });
+      }
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setCancellingWhatsAppId(null);
     }
   };
 
@@ -879,25 +896,42 @@ const ConnectionsTypePage = () => {
   };
 
   const renderActionButtons = (whatsApp) => {
+    const isWhatsappWeb = !whatsApp.channel || whatsApp.channel === "whatsapp";
+    const isCancelling = Number(cancellingWhatsAppId) === Number(whatsApp.id);
+    const canManageConnections =
+      user.profile === "user" && user.allowConnections === "enabled" ? "admin" : user.profile;
+    const cancelBtn = (
+      <ConnectionMinimalButton
+        variant="muted"
+        disabled={isCancelling}
+        onClick={() => handleCancelWhatsAppSession(whatsApp.id)}
+      >
+        {isCancelling ? "Cancelando…" : i18n.t("connections.buttons.cancel")}
+      </ConnectionMinimalButton>
+    );
+
     return (
       <div className={`${classes.sessionCell} ${classes.actionGroup}`}>
-        {whatsApp.channel === "whatsapp" && whatsApp.status === "qrcode" && (
+        {isWhatsappWeb && whatsApp.status === "qrcode" && (
           <Can
-            role={user.profile === "user" && user.allowConnections === "enabled" ? "admin" : user.profile}
+            role={canManageConnections}
             perform="connections-page:addConnection"
             yes={() => (
-              <ConnectionMinimalButton
-                variant="accent"
-                onClick={() => handleOpenQrModal(whatsApp)}
-              >
-                {i18n.t("connections.buttons.qrcode")}
-              </ConnectionMinimalButton>
+              <>
+                <ConnectionMinimalButton
+                  variant="accent"
+                  onClick={() => handleOpenQrModal(whatsApp)}
+                >
+                  {i18n.t("connections.buttons.qrcode")}
+                </ConnectionMinimalButton>
+                {cancelBtn}
+              </>
             )}
           />
         )}
-        {whatsApp.channel === "whatsapp" && whatsApp.status === "DISCONNECTED" && (
+        {isWhatsappWeb && (whatsApp.status === "DISCONNECTED" || whatsApp.status === "PENDING") && (
           <Can
-            role={user.profile === "user" && user.allowConnections === "enabled" ? "admin" : user.profile}
+            role={canManageConnections}
             perform="connections-page:addConnection"
             yes={() => (
               <>
@@ -912,11 +946,12 @@ const ConnectionsTypePage = () => {
                 >
                   {i18n.t("connections.buttons.newQr")}
                 </ConnectionMinimalButton>
+                {whatsApp.status === "PENDING" ? cancelBtn : null}
               </>
             )}
           />
         )}
-        {(whatsApp.channel === "whatsapp" && (whatsApp.status === "CONNECTED" ||
+        {(isWhatsappWeb && (whatsApp.status === "CONNECTED" ||
           whatsApp.status === "PAIRING" ||
           whatsApp.status === "TIMEOUT")) && (
             <Can
@@ -937,11 +972,26 @@ const ConnectionsTypePage = () => {
               )}
             />
           )}
-        {(whatsApp.channel === "whatsapp" && whatsApp.status === "OPENING") && (
-          <Button size="small" variant="outlined" disabled color="default">
-            {i18n.t("connections.buttons.connecting")}
-          </Button>
+        {(isWhatsappWeb && whatsApp.status === "OPENING") && (
+          <>
+            <Button size="small" variant="outlined" disabled color="default">
+              {i18n.t("connections.buttons.connecting")}
+            </Button>
+            <Can
+              role={canManageConnections}
+              perform="connections-page:addConnection"
+              yes={() => cancelBtn}
+            />
+          </>
         )}
+        {whatsApp.channel === "whatsapp_oficial" &&
+          (whatsApp.status === "PENDING" || whatsApp.status === "OPENING") && (
+            <Can
+              role={canManageConnections}
+              perform="connections-page:addConnection"
+              yes={() => cancelBtn}
+            />
+          )}
         {((whatsApp.channel === "facebook" || whatsApp.channel === "instagram") && whatsApp.status === "CONNECTED") && (
           <>
             <span style={{ fontSize: 12, color: green[500] }}>
@@ -1032,6 +1082,14 @@ const ConnectionsTypePage = () => {
             content={i18n.t("connections.toolTips.disconnected.content")}
           >
             <SignalCellularConnectedNoInternet0Bar color="secondary" />
+          </CustomToolTip>
+        )}
+        {whatsApp.status === "PENDING" && (
+          <CustomToolTip
+            title={i18n.t("connections.toolTips.pending.title")}
+            content={i18n.t("connections.toolTips.pending.content")}
+          >
+            <SignalCellularConnectedNoInternet2Bar style={{ color: "#ed6c02" }} />
           </CustomToolTip>
         )}
         {whatsApp.status === "OPENING" &&

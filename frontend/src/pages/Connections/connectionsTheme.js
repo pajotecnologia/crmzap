@@ -138,6 +138,7 @@ export function getConnectionStatusLabel(whatsApp) {
   }
   if (status === "CONNECTED") return "Conectado";
   if (status === "DISCONNECTED") return "Desconectado";
+  if (status === "PENDING") return "Pendente";
   if (status === "qrcode") return "Aguardando QR Code";
   if (status === "OPENING") return "Conectando…";
   if (status === "PAIRING") return "Pareando…";

@@ -465,6 +465,7 @@ const messages = {
           processed: "Processado",
           in: "de",
           connecting: "Conectando",
+          cancel: "Cancelar",
         },
         typography: {
           processed: "Processado",
@@ -489,6 +490,11 @@ const messages = {
             title: "A conexão com o celular foi perdida",
             content:
               "Certifique-se de que seu celular esteja conectado à internet e o WhatsApp esteja aberto, ou clique no botão 'Desconectar' para obter um novo QR Code",
+          },
+          pending: {
+            title: "Conexão pendente",
+            content:
+              "A sessão ainda não foi iniciada. Clique em 'Cancelar' para liberar e tentar novamente, ou solicite um novo QR Code.",
           },
         },
         table: {

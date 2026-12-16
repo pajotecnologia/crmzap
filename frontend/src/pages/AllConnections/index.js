@@ -307,6 +307,7 @@ const AllConnections = ({ renderAsTab }) => {
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [filterConnections, setFilterConnections] = useState([]);
   const [companyWhatsApps, setCompanyWhatsApps] = useState(null);
+  const [cancellingWhatsAppId, setCancellingWhatsAppId] = useState(null);
   const confirmationModalInitialState = {
     action: "",
     title: "",
@@ -406,6 +407,21 @@ const AllConnections = ({ renderAsTab }) => {
     }
   };
 
+  const handleCancelWhatsAppSession = async (whatsAppId) => {
+    if (cancellingWhatsAppId != null) return;
+    setCancellingWhatsAppId(whatsAppId);
+    try {
+      await api.delete(`/whatsappsession/${whatsAppId}`);
+      toast.success("Tentativa de conexão cancelada. Você já pode tentar novamente.");
+      const { data } = await api.get("/whatsapp/all/?session=0");
+      setWhats(data);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setCancellingWhatsAppId(null);
+    }
+  };
+
   const handleOpenWhatsAppModal = (whatsappsFilter, comp) => {
     setSelectedWhatsApp(null);
     setFilterConnections(whatsappsFilter || []);
@@ -478,19 +494,34 @@ const AllConnections = ({ renderAsTab }) => {
   };
 
   const renderActionButtons = (whatsApp) => {
+    const isCancelling = Number(cancellingWhatsAppId) === Number(whatsApp.id);
+    const cancelBtn = (
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={isCancelling}
+        onClick={() => handleCancelWhatsAppSession(whatsApp.id)}
+      >
+        {isCancelling ? "Cancelando…" : i18n.t("connections.buttons.cancel")}
+      </Button>
+    );
+
     return (
       <>
         {whatsApp.status === "qrcode" && (
-          <Button
-            size="small"
-            variant="contained"
-            color="primary"
-            onClick={() => handleOpenQrModal(whatsApp)}
-          >
-            {i18n.t("connections.buttons.qrcode")}
-          </Button>
+          <>
+            <Button
+              size="small"
+              variant="contained"
+              color="primary"
+              onClick={() => handleOpenQrModal(whatsApp)}
+            >
+              {i18n.t("connections.buttons.qrcode")}
+            </Button>{" "}
+            {cancelBtn}
+          </>
         )}
-        {whatsApp.status === "DISCONNECTED" && (
+        {(whatsApp.status === "DISCONNECTED" || whatsApp.status === "PENDING") && (
           <>
             <Button
               size="small"
@@ -508,6 +539,7 @@ const AllConnections = ({ renderAsTab }) => {
             >
               {i18n.t("connections.buttons.newQr")}
             </Button>
+            {whatsApp.status === "PENDING" ? <> {cancelBtn}</> : null}
           </>
         )}
         {(whatsApp.status === "CONNECTED" ||
@@ -525,9 +557,12 @@ const AllConnections = ({ renderAsTab }) => {
           </Button>
         )}
         {whatsApp.status === "OPENING" && (
-          <Button size="small" variant="outlined" disabled color="default">
-            {i18n.t("connections.buttons.connecting")}
-          </Button>
+          <>
+            <Button size="small" variant="outlined" disabled color="default">
+              {i18n.t("connections.buttons.connecting")}
+            </Button>{" "}
+            {cancelBtn}
+          </>
         )}
       </>
     );
@@ -542,6 +577,14 @@ const AllConnections = ({ renderAsTab }) => {
             content={i18n.t("connections.toolTips.disconnected.content")}
           >
             <SignalCellularConnectedNoInternet0Bar color="secondary" />
+          </CustomToolTip>
+        )}
+        {whatsApp.status === "PENDING" && (
+          <CustomToolTip
+            title={i18n.t("connections.toolTips.pending.title")}
+            content={i18n.t("connections.toolTips.pending.content")}
+          >
+            <SignalCellularConnectedNoInternet2Bar style={{ color: "#ed6c02" }} />
           </CustomToolTip>
         )}
         {whatsApp.status === "OPENING" && (

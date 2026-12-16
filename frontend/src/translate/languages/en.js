@@ -451,6 +451,7 @@ const messages = {
           processed: "Processed",
           in: "of",
           connecting: "Connecting",
+          cancel: "Cancel",
         },
         typography: {
           processed: "Processed",
@@ -475,6 +476,11 @@ const messages = {
             title: "Connection with the phone was lost",
             content:
               "Make sure your phone is connected to the internet and WhatsApp is open, or click 'Disconnect' to get a new QR Code.",
+          },
+          pending: {
+            title: "Pending connection",
+            content:
+              "The session has not started yet. Click 'Cancel' to reset and try again, or request a new QR Code.",
           },
         },
         table: {

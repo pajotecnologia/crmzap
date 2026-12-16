@@ -216,7 +216,12 @@ function metaQualityLabel(rating) {
 
 function statusChipClass(status, classes) {
   if (status === "CONNECTED") return classes.statusChipConnected;
-  if (status === "PAIRING" || status === "qrcode" || status === "OPENING") {
+  if (
+    status === "PAIRING" ||
+    status === "qrcode" ||
+    status === "OPENING" ||
+    status === "PENDING"
+  ) {
     return classes.statusChipWarn;
   }
   return "";
