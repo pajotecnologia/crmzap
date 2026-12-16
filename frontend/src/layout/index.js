@@ -1456,7 +1456,7 @@ const LoggedInLayout = ({ children, themeToggle, hideMenu = false }) => {
           onClose={drawerClose}
         >
           <SidebarBrand
-            key={`sidebar-logo-${theme.palette.sidebarMenuIsDarkLogo}-${String(sidebarLogoSrc)}`}
+            key={`sidebar-logo-${theme.palette.sidebarMenuIsDarkLogo ? "dark" : "light"}`}
             src={sidebarLogoSrc}
             alt={theme.appName || "PjZAP"}
             collapsed={!drawerOpen}

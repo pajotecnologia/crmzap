@@ -158,7 +158,10 @@ const AppThemeRoot = ({ children }) => {
   const [appLogoDark, setAppLogoDark] = useState(
     () => localStorage.getItem("appLogoDark") || defaultLogoDark
   );
-  const [appLogoFavicon, setAppLogoFavicon] = useState(defaultLogoFavicon);
+  const [appLogoFavicon, setAppLogoFavicon] = useState(
+    () => localStorage.getItem("appLogoFavicon") || defaultLogoFavicon
+  );
+  const [faviconBadgeCount, setFaviconBadgeCount] = useState(0);
   const [appLogoTickets, setAppLogoTickets] = useState("");
   const [appName, setAppName] = useState(appNameLocalStorage);
   const { getPublicSetting } = useSettings();
@@ -1320,14 +1323,26 @@ const AppThemeRoot = ({ children }) => {
     fetchVersionData();
   }, []);
 
+  useEffect(() => {
+    const onBadge = (ev) => {
+      const next = Number(ev?.detail) || 0;
+      setFaviconBadgeCount((prev) => (prev === next ? prev : next));
+    };
+    window.addEventListener("pjzap-favicon-badge", onBadge);
+    return () => window.removeEventListener("pjzap-favicon-badge", onBadge);
+  }, []);
+
   return (
     <>
       <Favicon
+        animated={false}
         url={
           appLogoFavicon
             ? appLogoFavicon
             : defaultLogoFavicon
         }
+        alertCount={faviconBadgeCount > 0 ? faviconBadgeCount : null}
+        iconSize={64}
       />
       <ColorModeContext.Provider value={colorMode}>
         <ThemeProvider theme={theme}>

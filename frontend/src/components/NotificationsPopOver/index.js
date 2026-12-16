@@ -29,8 +29,6 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { i18n } from "../../translate/i18n";
 import toastError from "../../errors/toastError";
 import useCompanySettings from "../../hooks/useSettings/companySettings";
-import Favicon from "react-favicon";
-import defaultLogoFavicon from "../../assets/favicon.ico";
 import { TicketsContext } from "../../context/Tickets/TicketsContext";
 import { topbarSvgIconStyle, topbarActionButtonStyle } from "../../constants/topbarIcons";
 import { resolveSocketCompanyId } from "../../services/socket";
@@ -629,36 +627,23 @@ const NotificationsPopOver = ({
 		return <div onClick={handleClickAway}>{children}</div>;
 	};
 
-	const browserNotification = () => {
-		const numbers = "⓿➊➋➌➍➎➏➐➑➒➓⓫⓬⓭⓮⓯⓰⓱⓲⓳⓴";
+	useEffect(() => {
 		const currentAppName = theme.appName || localStorage.getItem("appName") || "PjZAP";
 		if (badgeCount > 0) {
-			if (badgeCount < 21) {
-				document.title = numbers.substring(badgeCount, badgeCount + 1) + " - " + currentAppName;
-			} else {
-				document.title = "(" + badgeCount + ")" + currentAppName;
-			}
+			document.title = `(${badgeCount}) ${currentAppName}`;
 		} else {
 			document.title = currentAppName;
 		}
-		return (
-			<>
-				<Favicon
-					animated={true}
-					url={(theme?.appLogoFavicon) ? theme.appLogoFavicon : defaultLogoFavicon}
-					alertCount={badgeCount}
-					iconSize={195}
-				/>
-			</>
-		);
-	};
+		window.dispatchEvent(new CustomEvent("pjzap-favicon-badge", { detail: badgeCount }));
+		return () => {
+			window.dispatchEvent(new CustomEvent("pjzap-favicon-badge", { detail: 0 }));
+		};
+	}, [badgeCount, theme.appName]);
 
 	const hasAnyNotification = badgeCount > 0;
 
 	return (
 		<>
-			{browserNotification()}
-
 			{floatingToasts.length > 0 ? (
 				<div className={classes.floatingStack}>
 					{floatingToasts.map(({ id, ticket }) => (
