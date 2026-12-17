@@ -15,24 +15,58 @@ interface IOnWhatsapp {
 const toJid = (num: string) =>
   num.includes("@") ? num : `${num}@s.whatsapp.net`;
 
-const checker = async (number: string, wbot: Session): Promise<IOnWhatsapp> => {
-  const result = await wbot.onWhatsApp(toJid(number));
+const withBrazilCountryCodeIfMissing = (rawDigits: string): string => {
+  const digits = String(rawDigits || "").replace(/\D/g, "");
+  if (digits.length === 10 || digits.length === 11) {
+    return `55${digits}`;
+  }
+  return digits;
+};
 
-  if (!result) {
-    logger.error({ number }, "Failed to check number on whatsapp");
-    throw new AppError("ERR_INVALID_NUMBER", 400);
+const isSocketUnavailableError = (err: any): boolean => {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    msg === "err_wapp_not_initialized" ||
+    msg.includes("connection closed") ||
+    msg.includes("not open") ||
+    msg.includes("websocket") ||
+    msg.includes("timed out")
+  );
+};
+
+const checker = async (number: string, wbot: Session): Promise<IOnWhatsapp> => {
+  const digits = String(number || "").replace(/\D/g, "");
+  const candidates =
+    !number.includes("@") && (digits.length === 10 || digits.length === 11)
+      ? [`55${digits}`, digits]
+      : [number];
+
+  let lastResult: any = null;
+  for (const candidate of candidates) {
+    const result = await wbot.onWhatsApp(toJid(candidate));
+    if (!result) {
+      logger.error({ number: candidate }, "Failed to check number on whatsapp");
+      throw new AppError("ERR_INVALID_NUMBER", 400);
+    }
+    lastResult = result;
+    if (result?.[0]?.exists) {
+      const lid = (result as any).lid ?? (result[0] as any)?.lid ?? null;
+      return {
+        jid: result[0]?.jid,
+        exists: true,
+        lid
+      };
+    }
   }
 
-  if (!result?.[0]?.exists) {
+  if (!lastResult?.[0]?.exists) {
     throw new AppError("ERR_CHECK_NUMBER", 404);
   }
 
-  const lid = (result as any).lid ?? null;
-
   return {
-    jid: result[0]?.jid,
+    jid: lastResult[0]?.jid,
     exists: true,
-    lid
+    lid: (lastResult as any).lid ?? null
   };
 };
 
@@ -43,29 +77,35 @@ const CheckContactNumber = async (
   userId?: number,
   whatsapp?: Whatsapp | null
 ): Promise<IOnWhatsapp> => {
+  const cleanDigits = withBrazilCountryCodeIfMissing(number);
+
   let whatsappList: Whatsapp | null = null;
   try {
     whatsappList = whatsapp || (await GetDefaultWhatsApp(companyId, userId));
   } catch (err: any) {
     if (String(err?.message || "").startsWith("ERR_NO_DEF_WAPP_FOUND")) {
-      return { jid: toJid(number), exists: true, lid: null };
+      return { jid: toJid(cleanDigits || number), exists: true, lid: null };
     }
     throw err;
   }
 
   if (whatsappList.channel === "whatsapp_oficial") {
-    return { jid: toJid(number), exists: true, lid: null };
+    return { jid: toJid(cleanDigits || number), exists: true, lid: null };
   }
 
-  let wbot;
+  let wbot: Session;
   try {
     wbot = await getWbot(whatsappList.id);
   } catch (err: any) {
-    if (err?.message === "ERR_WAPP_NOT_INITIALIZED") {
-      const digits = number.replace(/\D/g, "");
-      return { jid: `${digits}@s.whatsapp.net`, exists: true, lid: null };
+    if (isSocketUnavailableError(err)) {
+      return { jid: `${cleanDigits}@s.whatsapp.net`, exists: true, lid: null };
     }
     throw err;
+  }
+
+  const wsState = (wbot as any)?.ws?.readyState;
+  if (typeof wsState === "number" && wsState !== 1) {
+    return { jid: `${cleanDigits}@s.whatsapp.net`, exists: true, lid: null };
   }
 
   if (isGroup) {
@@ -73,7 +113,14 @@ const CheckContactNumber = async (
     return { jid: meta.id, exists: true, lid: null };
   }
 
-  return checker(number, wbot);
+  try {
+    return await checker(number, wbot);
+  } catch (err: any) {
+    if (isSocketUnavailableError(err)) {
+      return { jid: `${cleanDigits}@s.whatsapp.net`, exists: true, lid: null };
+    }
+    throw err;
+  }
 };
 
 export default CheckContactNumber;

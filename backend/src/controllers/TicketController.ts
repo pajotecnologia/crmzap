@@ -348,19 +348,33 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     // Se for erro 409 (ticket já existe)
     if (err.statusCode === 409) {
       const existingTicket = JSON.parse(err.message);
-      
-      // Verificar se o usuário que está tentando criar é o dono do ticket existente
+
+      // Se for o mesmo usuário ou o ticket estiver pendente/sem atendente, assume e abre o atendimento
       if (existingTicket.userId === userId) {
-        // É o mesmo usuário, retornar o ticket existente
         return res.status(200).json(existingTicket);
-      } else {
-        // É outro usuário, retornar erro 403 (Forbidden)
-        return res.status(403).json({
-          error: "Ticket já existe",
-          message: `Este contato já está sendo atendido por outro usuário: ${existingTicket.user?.name || 'Desconhecido'}`,
-          ticket: existingTicket
-        });
       }
+
+      if (!existingTicket.userId) {
+        const { ticket: updatedTicket } = await UpdateTicketService({
+          ticketId: existingTicket.id,
+          companyId: targetCompanyId,
+          requestUserId: +requestUserId,
+          ticketData: {
+            userId,
+            sendFarewellMessage: false,
+            status: existingTicket.isGroup ? "group" : "open",
+            ...(queueId && !existingTicket.queueId ? { queueId } : {})
+          }
+        });
+        return res.status(200).json(updatedTicket);
+      }
+
+      // É outro usuário, retornar erro 403 (Forbidden)
+      return res.status(403).json({
+        error: "Ticket já existe",
+        message: `Este contato já está sendo atendido por outro usuário: ${existingTicket.user?.name || 'Desconhecido'}`,
+        ticket: existingTicket
+      });
     }
     // Para outros erros, lançar novamente
     throw err;

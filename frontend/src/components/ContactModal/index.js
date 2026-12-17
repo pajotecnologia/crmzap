@@ -250,14 +250,26 @@ const parseDateFromInput = (dateString) => {
 
 const ContactSchema = Yup.object().shape({
 	name: Yup.string()
-		.min(2, "Too Short!")
-		.max(250, "Too Long!")
-		.required("Required"),
-	number: Yup.string().min(8, "Too Short!").max(50, "Too Long!"),
-	email: Yup.string().email("Invalid email"),
+		.min(2, "Muito curto!")
+		.max(250, "Muito longo!")
+		.required("Nome é obrigatório"),
+	number: Yup.string()
+		.required("Número é obrigatório")
+		.test("min-digits", "Informe um número válido com DDD.", (val) => {
+			const digits = String(val || "").replace(/\D/g, "");
+			return digits.length >= 8;
+		}),
+	email: Yup.string().email("E-mail inválido"),
 });
 
-const ContactModal = ({ open, onClose, contactId, initialValues, onSave }) => {
+const ContactModal = ({
+	open,
+	onClose,
+	contactId,
+	initialValues,
+	onSave,
+	selectExistingOnDuplicate = false,
+}) => {
 	const classes = useStyles();
 	const theme = useTheme();
 	const isDark = theme.palette.type === 'dark';
@@ -379,8 +391,14 @@ const ContactModal = ({ open, onClose, contactId, initialValues, onSave }) => {
 
 	const handleSaveContact = async values => {
 		try {
+			const rawNumber = String(values.number || "").trim();
+			const cleanNumber =
+				values.isGroup || rawNumber.includes("@lid")
+					? rawNumber.replace(/[-\s]/g, "")
+					: rawNumber.replace(/\D/g, "");
 			const contactData = {
 				...values,
+				number: cleanNumber,
 				disableBot: disableBot,
 				birthDate: parseDateFromInput(values.birthDate)
 			};
@@ -413,6 +431,34 @@ const ContactModal = ({ open, onClose, contactId, initialValues, onSave }) => {
 			}
 			toast.success(i18n.t("contactModal.success"));
 		} catch (err) {
+			const errCode = err?.response?.data?.error;
+			if (
+				!contactId &&
+				selectExistingOnDuplicate &&
+				errCode === "ERR_DUPLICATED_CONTACT"
+			) {
+				const digits = String(values.number || "").replace(/\D/g, "");
+				try {
+					const { data } = await api.get("/contacts", {
+						params: { searchParam: digits },
+					});
+					const list = Array.isArray(data?.contacts) ? data.contacts : [];
+					const match =
+						list.find((c) => String(c.number || "").replace(/\D/g, "") === digits) ||
+						list.find((c) =>
+							String(c.number || "").replace(/\D/g, "").endsWith(digits)
+						) ||
+						list[0];
+					if (match) {
+						toast.info("Contato já cadastrado — selecionado para iniciar o atendimento.");
+						if (onSave) onSave(match);
+						handleClose();
+						return;
+					}
+				} catch (_) {
+					// fallback para toastError padrão abaixo
+				}
+			}
 			toastError(err);
 		}
 	};

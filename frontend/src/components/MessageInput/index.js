@@ -2439,10 +2439,19 @@ const MessageInput = ({
         toastError({
           response: { status: 400, data: { error: "ERR_NO_DEF_WAPP_FOUND" } },
         });
-      } else if (apiError === "ERR_SENDING_WAPP_MSG") {
+      } else if (
+        typeof apiError === "string" &&
+        (apiError === "ERR_SENDING_WAPP_MSG" ||
+          apiError.startsWith("ERR_SENDING_WAPP_MSG::"))
+      ) {
+        const detail = apiError.includes("::")
+          ? apiError.split("::").slice(1).join("::").trim()
+          : "";
         toast.error(
-          "Não foi possível enviar pelo WhatsApp. Confira se a conexão está ativa e o número do contato.",
-          { autoClose: 8000 }
+          detail
+            ? `Não foi possível enviar pelo WhatsApp (${detail}). Confira a conexão e o número do contato.`
+            : "Não foi possível enviar pelo WhatsApp. Confira se a conexão está ativa e o número do contato.",
+          { autoClose: 10000 }
         );
       } else if (
         typeof apiError === "string" &&

@@ -87,8 +87,25 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
             findAllQueues(),
             api.get(`/whatsapp`, { params: { companyId, session: 0 } }),
           ]);
-          setQueues(Array.isArray(queueList) ? queueList : []);
-          setWhatsapps(Array.isArray(whatsappRes.data) ? whatsappRes.data : []);
+          const qList = Array.isArray(queueList) ? queueList : [];
+          const wList = Array.isArray(whatsappRes.data) ? whatsappRes.data : [];
+          setQueues(qList);
+          setWhatsapps(wList);
+
+          // Prioriza conexão do usuário (se conectada), depois padrão conectada, depois qualquer conectada.
+          const userWapp =
+            whatsappId != null && whatsappId !== ""
+              ? wList.find((w) => String(w.id) === String(whatsappId))
+              : null;
+          const preferred =
+            (userWapp && userWapp.status === "CONNECTED" && userWapp) ||
+            wList.find((w) => w.isDefault && w.status === "CONNECTED") ||
+            wList.find((w) => w.status === "CONNECTED") ||
+            userWapp ||
+            wList[0];
+          if (preferred) {
+            setSelectedWhatsapp(String(preferred.id));
+          }
         } catch (err) {
           toastError(err);
         } finally {
@@ -97,10 +114,6 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
       };
 
       fetchData();
-
-      if (whatsappId !== null && whatsappId !== undefined) {
-        setSelectedWhatsapp(String(whatsappId));
-      }
     }, 200);
     return () => clearTimeout(delayDebounceFn);
   }, [modalOpen, companyId, whatsappId, findAllQueues]);
@@ -113,7 +126,7 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
   }, [modalOpen, availableQueues]);
 
   useEffect(() => {
-    if (!modalOpen || searchParam.length < 3) {
+    if (!modalOpen || searchParam.trim().length < 2) {
       setLoading(false);
       return;
     }
@@ -122,9 +135,9 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
       const fetchContacts = async () => {
         try {
           const { data } = await api.get("contacts", {
-            params: { searchParam },
+            params: { searchParam: searchParam.trim() },
           });
-          setOptions(data.contacts);
+          setOptions(Array.isArray(data?.contacts) ? data.contacts : []);
           setLoading(false);
         } catch (err) {
           setLoading(false);
@@ -132,7 +145,7 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
         }
       };
       fetchContacts();
-    }, 500);
+    }, 350);
     return () => clearTimeout(delayDebounceFn);
   }, [searchParam, modalOpen]);
 
@@ -174,8 +187,7 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
 
   const handleSaveTicket = async contactId => {
     if (!contactId) return;
-    // if (selectedQueue === "" && user.profile !== 'admin') {
-    if (selectedQueue === "") {
+    if (availableQueues.length > 0 && selectedQueue === "") {
       toast.error("Selecione uma fila");
       return;
     }
@@ -207,18 +219,20 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
 
       // Para erro 409, tentar parsear o ticket existente
       if (err.response?.status === 409) {
-        const ticket = JSON.parse(err.response.data.error);
-
-        if (ticket.userId !== user?.id) {
-          setOpenAlert(true);
-          setUserTicketOpen(ticket?.user?.name);
-          setQueueTicketOpen(ticket?.queue?.name);
-        } else {
-          setOpenAlert(false);
-          setUserTicketOpen("");
-          setQueueTicketOpen("");
-          setLoading(false);
-          onClose(ticket);
+        try {
+          const ticket = JSON.parse(err.response.data.error);
+          if (ticket.userId !== user?.id && ticket.userId != null) {
+            setOpenAlert(true);
+            setUserTicketOpen(ticket?.user?.name || "Outro usuário");
+            setQueueTicketOpen(ticket?.queue?.name || "Sem fila");
+          } else {
+            setOpenAlert(false);
+            setUserTicketOpen("");
+            setQueueTicketOpen("");
+            onClose(ticket);
+          }
+        } catch {
+          toastError(err);
         }
       } else {
         // Outros erros
@@ -228,12 +242,44 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
     setLoading(false);
   };
 
+  const openContactModalFromInput = (rawInput) => {
+    const raw = String(rawInput || "").trim();
+    const digits = raw.replace(/\D/g, "");
+    const looksLikePhone =
+      digits.length >= 6 && /^[\d\s()+-]+$/.test(raw);
+    if (looksLikePhone) {
+      setNewContact({ name: "", number: digits });
+    } else {
+      setNewContact({ name: raw });
+    }
+    setContactModalOpen(true);
+  };
+
   const handleSelectOption = (e, newValue) => {
+    if (!newValue) {
+      setSelectedContact(null);
+      return;
+    }
+    if (typeof newValue === "string") {
+      const trimmed = newValue.trim();
+      const digits = trimmed.replace(/\D/g, "");
+      const matched = options.find(
+        (opt) =>
+          (digits.length >= 6 &&
+            String(opt.number || "").replace(/\D/g, "").includes(digits)) ||
+          String(opt.name || "").toLowerCase() === trimmed.toLowerCase()
+      );
+      if (matched) {
+        setSelectedContact(matched);
+      } else if (trimmed.length >= 2) {
+        openContactModalFromInput(trimmed);
+      }
+      return;
+    }
     if (newValue?.number) {
       setSelectedContact(newValue);
     } else if (newValue?.name) {
-      setNewContact({ name: newValue.name });
-      setContactModalOpen(true);
+      openContactModalFromInput(newValue.name);
     }
   };
 
@@ -242,14 +288,20 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
   };
 
   const handleAddNewContactTicket = contact => {
+    if (!contact) return;
+    setOptions((prev) => {
+      const exists = prev.some((c) => String(c.id) === String(contact.id));
+      return exists ? prev : [contact, ...prev];
+    });
     setSelectedContact(contact);
   };
 
   const createAddContactOption = (filterOptions, params) => {
     const filtered = filter(filterOptions, params);
-    if (params.inputValue !== "" && !loading && searchParam.length >= 3) {
+    const input = String(params.inputValue || "").trim();
+    if (input.length >= 2) {
       filtered.push({
-        name: `${params.inputValue}`,
+        name: input,
       });
     }
     return filtered;
@@ -269,11 +321,12 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
   };
 
   const renderOptionLabel = option => {
+    if (!option) return "";
+    if (typeof option === "string") return option;
     if (option.number) {
       return `${option.name} - ${option.number}`;
-    } else {
-      return `${option.name}`;
     }
+    return `${option.name || ""}`;
   };
 
   const renderContactAutocomplete = () => {
@@ -283,17 +336,23 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
           <Autocomplete
             fullWidth
             options={options}
+            value={selectedContact}
             loading={loading}
-            clearOnBlur
+            clearOnBlur={false}
             autoHighlight
             freeSolo
             clearOnEscape
+            getOptionSelected={(option, value) =>
+              Boolean(option?.id && value?.id && String(option.id) === String(value.id))
+            }
             getOptionLabel={renderOptionLabel}
             renderOption={renderOption}
             filterOptions={createAddContactOption}
             onChange={(e, newValue) => {
-              setChannelFilter(newValue ? newValue.channel : "whatsapp");
-              handleSelectOption(e, newValue)
+              setChannelFilter(
+                newValue && typeof newValue === "object" ? newValue.channel : "whatsapp"
+              );
+              handleSelectOption(e, newValue);
             }}
             renderInput={params => (
               <TextField
@@ -432,6 +491,22 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
                     </MenuItem>
                   ))}
               </Select>
+              {(() => {
+                const chosen = whatsapps.find(
+                  (w) => String(w.id) === String(selectedWhatsapp)
+                );
+                if (chosen && chosen.status !== "CONNECTED") {
+                  return (
+                    <Typography
+                      variant="caption"
+                      style={{ color: "#ef4444", display: "block", marginTop: 6 }}
+                    >
+                      A conexão selecionada está {chosen.status}. Reconecte em Conexões ou escolha uma conexão ativa para enviar mensagens.
+                    </Typography>
+                  );
+                }
+                return null;
+              })()}
             </Grid>
           </Grid>
         </DialogContent>
@@ -447,8 +522,14 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
           <ButtonWithSpinner
             variant="contained"
             type="button"
-            disabled={!selectedContact}
-            onClick={() => handleSaveTicket(selectedContact.id)}
+            disabled={!selectedContact && searchParam.trim().length < 2}
+            onClick={() => {
+              if (selectedContact?.id) {
+                handleSaveTicket(selectedContact.id);
+              } else {
+                openContactModalFromInput(searchParam);
+              }
+            }}
             color="primary"
             loading={loading}
           >
@@ -459,6 +540,7 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
           <ContactModal
             open={contactModalOpen}
             initialValues={newContact}
+            selectExistingOnDuplicate
             onClose={handleCloseContactModal}
             onSave={handleAddNewContactTicket}
           ></ContactModal>

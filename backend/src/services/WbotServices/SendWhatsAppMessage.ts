@@ -297,6 +297,50 @@ export const getMessageOptions = async (
   }
 };
 
+const buildBrazilianDigitCandidates = (rawNumber?: string | null): string[] => {
+  const digits = String(rawNumber || "").replace(/\D/g, "");
+  if (!digits || digits.length < 8 || digits.length > 13) return [];
+  const out = new Set<string>();
+  const with55 =
+    digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+  out.add(with55);
+  out.add(digits);
+  // Variante do 9º dígito para celulares brasileiros (55 + DDD + [9] + 8 dígitos)
+  if (/^55\d{2}9\d{8}$/.test(with55)) {
+    out.add(`${with55.slice(0, 4)}${with55.slice(5)}`);
+  } else if (/^55\d{2}\d{8}$/.test(with55)) {
+    out.add(`${with55.slice(0, 4)}9${with55.slice(4)}`);
+  }
+  return Array.from(out);
+};
+
+const resolveCanonicalWhatsAppJid = async (
+  wbot: Session,
+  contact: Contact | null,
+  isGroup: boolean
+): Promise<string | null> => {
+  if (isGroup || !contact) return null;
+  const lidDigits = String(contact.lid || "").replace(/\D/g, "");
+  const numDigits = String(contact.number || "").replace(/\D/g, "");
+  if (lidDigits && lidDigits === numDigits) {
+    // Número salvo é na verdade o LID interno; não tentar montar @s.whatsapp.net dele
+    return null;
+  }
+  const candidates = buildBrazilianDigitCandidates(contact.number);
+  for (const digits of candidates) {
+    try {
+      const res = await wbot.onWhatsApp(`${digits}@s.whatsapp.net`);
+      const resolvedJid = res?.[0]?.exists ? res[0]?.jid : null;
+      if (resolvedJid) {
+        return normalizeJid(resolvedJid);
+      }
+    } catch {
+      // ignora falha individual de consulta e tenta próximo candidato
+    }
+  }
+  return null;
+};
+
 const SendWhatsAppMedia = async ({
   media,
   ticket,
@@ -316,13 +360,24 @@ const SendWhatsAppMedia = async ({
     }
 
     let wbot: Session;
+    const isSocketOpen = (sock: Session | undefined | null): boolean => {
+      const state = (sock as any)?.ws?.readyState;
+      return state === undefined || state === 1;
+    };
+
     try {
       wbot = await getWbot(ticket.whatsappId);
+      if (!isSocketOpen(wbot)) {
+        throw new AppError("ERR_WAPP_NOT_INITIALIZED");
+      }
     } catch (err) {
       if (err instanceof AppError && err.message === "ERR_WAPP_NOT_INITIALIZED") {
         console.log("⚠️ WhatsApp do ticket não inicializado, tentando conexão padrão...");
         const defaultWapp = await GetDefaultWhatsApp(ticket.companyId);
         wbot = await getWbot(defaultWapp.id);
+        if (!isSocketOpen(wbot)) {
+          throw new AppError("ERR_WAPP_NOT_INITIALIZED");
+        }
         // Atualizar o ticket para usar a nova conexão funcional
         await ticket.update({ whatsappId: defaultWapp.id });
       } else {
@@ -414,13 +469,39 @@ const SendWhatsAppMedia = async ({
       try {
         sentMessage = await wbot.sendMessage(targetJid, sendTextPayload, quotedOptions);
       } catch (firstErr) {
+        const errMsg = String((firstErr as any)?.message || firstErr || "").toLowerCase();
+        if (
+          errMsg.includes("connection closed") ||
+          errMsg.includes("not open") ||
+          errMsg.includes("websocket") ||
+          errMsg.includes("err_wapp_not_initialized")
+        ) {
+          throw new AppError("ERR_WAPP_NOT_INITIALIZED");
+        }
+
+        const canonicalJid = await resolveCanonicalWhatsAppJid(
+          wbot,
+          contactNumber,
+          Boolean(ticket.isGroup)
+        );
         const phoneDigits = String(contactNumber?.number || "").replace(/\D/g, "");
+        const lidDigits = String(contactNumber?.lid || "").replace(/\D/g, "");
+        const looksLikeLidDigits =
+          phoneDigits.length > 13 ||
+          (lidDigits.length > 0 && lidDigits === phoneDigits);
+        const normalizedPhoneDigits =
+          !ticket.isGroup && (phoneDigits.length === 10 || phoneDigits.length === 11)
+            ? `55${phoneDigits}`
+            : phoneDigits;
         const fallbackJid =
-          phoneDigits.length >= 10 && phoneDigits.length <= 15
+          canonicalJid ||
+          (!looksLikeLidDigits &&
+          normalizedPhoneDigits.length >= 10 &&
+          normalizedPhoneDigits.length <= 13
             ? normalizeJid(
-                `${phoneDigits}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`
+                `${normalizedPhoneDigits}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`
               )
-            : null;
+            : null);
         if (fallbackJid && fallbackJid !== targetJid) {
           logger.warn(
             `[SEND] Falha em ${targetJid}, tentando fallback ${fallbackJid}:`,
@@ -431,12 +512,20 @@ const SendWhatsAppMedia = async ({
             sendTextPayload,
             quotedOptions
           );
+          if (contactNumber && fallbackJid.endsWith("@s.whatsapp.net")) {
+            const fixedDigits = fallbackJid.split("@")[0];
+            await contactNumber
+              .update({ number: fixedDigits, remoteJid: fallbackJid })
+              .catch(() => {});
+          }
         } else {
           throw firstErr;
         }
       }
 
-      wbot.store(sentMessage);
+      if (sentMessage?.key?.id && typeof wbot.store === "function") {
+        wbot.store(sentMessage);
+      }
 
       await ticket.update({
         lastMessage: formattedBody,
@@ -680,7 +769,9 @@ const SendWhatsAppMedia = async ({
       sentMessage = await wbot.sendMessage(getJidOf(ticket.contact || ticket), options, quotedOptions);
     }
 
-    wbot.store(sentMessage);
+    if (sentMessage?.key?.id && typeof wbot.store === "function") {
+      wbot.store(sentMessage);
+    }
 
     const messageData = {
       wid: sentMessage.key.id,
@@ -716,8 +807,21 @@ const SendWhatsAppMedia = async ({
     if (err instanceof AppError) {
       throw err;
     }
-    
-    throw new AppError("ERR_SENDING_WAPP_MSG");
+
+    const rawDetail = String((err as any)?.message || err || "").trim();
+    const rawMsg = rawDetail.toLowerCase();
+    if (
+      rawMsg.includes("connection closed") ||
+      rawMsg.includes("not open") ||
+      rawMsg.includes("websocket") ||
+      rawMsg.includes("err_wapp_not_initialized")
+    ) {
+      throw new AppError("ERR_WAPP_NOT_INITIALIZED");
+    }
+
+    throw new AppError(
+      rawDetail ? `ERR_SENDING_WAPP_MSG::${rawDetail.slice(0, 180)}` : "ERR_SENDING_WAPP_MSG"
+    );
   }
 };
 

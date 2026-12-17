@@ -281,7 +281,11 @@ export const getContact = async (
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const {companyId} = req.user;
   const newContact: ContactData = req.body;
-  newContact.number = newContact.number.replace("-", "").replace(" ", "");
+  if (!newContact.isGroup) {
+    newContact.number = String(newContact.number || "").replace(/\D/g, "");
+  } else {
+    newContact.number = String(newContact.number || "").replace(/[-\s]/g, "");
+  }
 
   const schema = Yup.object().shape({
     name: Yup.string().required("Nome do contato é obrigatório"),
@@ -315,15 +319,10 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     throw new AppError(err.message);
   }
 
-  if (!newContact.isGroup) {
-    const validNumber = await CheckContactNumber(newContact.number, companyId);
-    const number = validNumber.jid.replace(/\D/g, "");
-    newContact.number = number;
-  }
-
   const validNumber: any = await CheckContactNumber(
     newContact.number,
-    companyId
+    companyId,
+    Boolean(newContact.isGroup)
   );
 
   const contact = await CreateContactService({
@@ -349,6 +348,14 @@ export const update = async (
   const contactData: ContactData = req.body;
   const {companyId, id: requestUserId} = req.user;
   const {contactId} = req.params;
+
+  if (
+    contactData.number &&
+    !contactData.isGroup &&
+    !String(contactData.number).includes("@lid")
+  ) {
+    contactData.number = String(contactData.number).replace(/\D/g, "");
+  }
 
   const schema = Yup.object().shape({
     name: Yup.string(),
@@ -379,12 +386,6 @@ export const update = async (
     throw new AppError(err.message);
   }
 
-  if (!contactData.isGroup && contactData.number) {
-    const validNumber = await CheckContactNumber(contactData.number, companyId);
-    const number = validNumber.jid.replace(/\D/g, "");
-    contactData.number = number;
-  }
-
   const oldContact = await ShowContactService(contactId, companyId, Number(requestUserId));
 
   if (
@@ -395,7 +396,7 @@ export const update = async (
     const isGroup =
       oldContact && oldContact.remoteJid
         ? oldContact.remoteJid.endsWith("@g.us")
-        : oldContact.isGroup;
+        : Boolean(oldContact.isGroup || contactData.isGroup);
     const validNumber: any = await CheckContactNumber(
       contactData.number,
       companyId,
