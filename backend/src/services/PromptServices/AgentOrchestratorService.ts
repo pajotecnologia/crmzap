@@ -43,6 +43,7 @@ import {
   assistantTextImpliesTransferToHuman,
   userRequestsHumanTransfer
 } from "../../helpers/assistantTransferIntent";
+import { userMessageLooksLikeAgendaQuery } from "../../helpers/agendaInboundIntent";
 
 export { formatAgentReplyReadableSpacing, splitAgentReplyIntoSmartBlocks };
 
@@ -221,7 +222,7 @@ function getAgentOrchestratorMaxTokens(prompt: Prompt): number {
   // FAQ/roteiro longos precisam de folga — Cloud API aceita ~4k chars/bolha e várias bolhas
   const safeDefault = 3500;
   const requested = Number.isFinite(configured) && configured > 0 ? configured : safeDefault;
-  return Math.max(2500, Math.min(requested, 8192));
+  return Math.max(2500, Math.min(requested, 16384));
 }
 
 function truncate(value: unknown, max = 600): string {
@@ -883,10 +884,10 @@ function buildOrchestratorSystemPrompt(params: {
     recentTurns,
     maxTurns: 10
   });
-  const promptTextRaw = String((params.prompt as any).prompt || "").trim().slice(0, 50000);
+  const promptTextRaw = String((params.prompt as any).prompt || "").trim().slice(0, 140000);
   const promptText = sanitizeStoredPromptTextByFeatures(promptTextRaw, features);
   const attendanceScript = features.scriptEnabled
-    ? String((params.prompt as any).attendanceScript || "").trim().slice(0, 16000)
+    ? String((params.prompt as any).attendanceScript || "").trim().slice(0, 120000)
     : "";
   const flowSteps =
     features.scriptEnabled && Array.isArray((params.prompt as any).attendanceFlowSteps)
@@ -929,6 +930,11 @@ function buildOrchestratorSystemPrompt(params: {
   const inboundText = String(
     params.userText || lastUserFromHistory?.body || ""
   ).trim();
+  const agendaQueryAction = (params.actions || []).find(
+    (a) =>
+      String(a.type || "").toLowerCase() === "consultar_agenda" ||
+      isAgendaGroundedActionSlug(a.slug)
+  );
   const userAskedSideQuest =
     pausedForSideQuest ||
     (params.ticket as any)?.__sideQuestDeferToLlm === true ||
@@ -985,6 +991,11 @@ function buildOrchestratorSystemPrompt(params: {
       ? [
           "- INVENTARIO: se o cliente perguntar preco, disponibilidade, estoque, catalogo ou link de compra, PAUSE o avanco mecanico do roteiro e use execute_action/reply_and_execute_action com consultarprodutos, passarpreco, consultarestoque ou enviarlinkproduto. Nunca invente preco/estoque — o backend devolve o fato real.",
           "- Depois de responder com dados do inventario, retome o roteiro de onde parou (proxima pergunta util), sem reiniciar do inicio."
+        ]
+      : []),
+    ...(features.actionsEnabled && agendaQueryAction
+      ? [
+          `- AGENDA / CALENDARIO: sempre que o cliente perguntar disponibilidade, horarios livres, dias vagos, agendamentos ou pedir para checar a agenda/calendario, use execute_action ou reply_and_execute_action com actionSlug="${agendaQueryAction.slug}". Nunca invente horarios livres nem diga que nao tem acesso ao calendario — o backend consulta CRM e Google Calendar em tempo real.`
         ]
       : []),
     "- Nunca repita etapa, pergunta ou bloco ja enviado/respondido.",
@@ -1904,6 +1915,41 @@ export async function runAgentOrchestrator(
           );
         }
       }
+    }
+  }
+
+  if (features.actionsEnabled) {
+    const currentlyWantsAction =
+      decision.decision.type === "execute_action" ||
+      decision.decision.type === "reply_and_execute_action" ||
+      decision.decision.type === "handoff";
+    const agendaActionMatch = actions.find(
+      (a) =>
+        String(a.type || "").toLowerCase() === "consultar_agenda" ||
+        isAgendaGroundedActionSlug(a.slug)
+    );
+    if (
+      !currentlyWantsAction &&
+      agendaActionMatch?.slug &&
+      userMessageLooksLikeAgendaQuery(params.userText)
+    ) {
+      decision = {
+        ...decision,
+        decision: {
+          ...decision.decision,
+          type: "reply_and_execute_action",
+          actionSlug: agendaActionMatch.slug,
+          actionVariables: {
+            ...(decision.decision.actionVariables || {}),
+            lastUserMessage: params.userText,
+            customerReply: params.userText
+          },
+          reason: "agenda_force:query"
+        }
+      };
+      logger.info(
+        `[AGENT-ORCH] ticket ${params.ticket.id}: forçando consulta de agenda ${agendaActionMatch.slug}`
+      );
     }
   }
 

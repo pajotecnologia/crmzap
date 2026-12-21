@@ -38,6 +38,7 @@ import AddToTicketListDialog from "../AddToTicketListDialog";
 import { isNil } from "lodash";
 import { toast } from "react-toastify";
 import { Add } from "@material-ui/icons";
+import DeleteOutline from "@material-ui/icons/DeleteOutline";
 import PlaylistAddOutlined from "@material-ui/icons/PlaylistAddOutlined";
 import CheckRounded from "@mui/icons-material/CheckRounded";
 import ArrowOutwardRounded from "@mui/icons-material/ArrowOutwardRounded";
@@ -676,6 +677,7 @@ const TicketListItemCustom = ({ setTabOpen, ticket, compact = false }) => {
 
   const [imageModalOpen, setImageModalOpen] = useState(false); // Estado para o modal da imagem
   const [addToListOpen, setAddToListOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [localTicketLists, setLocalTicketLists] = useState(
     ticket?.contact?.ticketLists || []
   );
@@ -864,6 +866,25 @@ const TicketListItemCustom = ({ setTabOpen, ticket, compact = false }) => {
 
   const handleOpenNewTicketModal = () => {
     setNewTicketModalOpen(true);
+  };
+
+  const handleDeleteClosedTicket = async () => {
+    setLoading(true);
+    try {
+      await api.delete(`/tickets/${ticket.id}`);
+      toast.success("Ticket excluído do banco com sucesso.");
+      setCurrentTicket({ id: null, code: null });
+      if (ticket?.uuid && String(ticketId) === String(ticket.uuid)) {
+        history.push("/tickets/");
+      }
+    } catch (err) {
+      toastError(err);
+    } finally {
+      if (isMounted.current) {
+        setLoading(false);
+        setConfirmDeleteOpen(false);
+      }
+    }
   };
 
   const handleCloseNewTicketModal = (newTicket) => {
@@ -1584,20 +1605,36 @@ const TicketListItemCustom = ({ setTabOpen, ticket, compact = false }) => {
                     </Tooltip>
                   )}
                 {ticket.status === "closed" && (
-                  <Tooltip title="Criar Novo Ticket">
-                    <IconButton
-                      size="small"
-                      className={clsx(classes.ticketQuickIcon, classes.ticketQuickIconSuccess, classes.actionBtn)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenNewTicketModal();
-                      }}
-                      disabled={loading}
-                      aria-label="Novo ticket"
-                    >
-                      <Add style={{ fontSize: ACTION_ICON_SIZE }} />
-                    </IconButton>
-                  </Tooltip>
+                  <>
+                    <Tooltip title="Criar Novo Ticket">
+                      <IconButton
+                        size="small"
+                        className={clsx(classes.ticketQuickIcon, classes.ticketQuickIconSuccess, classes.actionBtn)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenNewTicketModal();
+                        }}
+                        disabled={loading}
+                        aria-label="Novo ticket"
+                      >
+                        <Add style={{ fontSize: ACTION_ICON_SIZE }} />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Excluir ticket do banco">
+                      <IconButton
+                        size="small"
+                        className={clsx(classes.ticketQuickIcon, classes.ticketQuickIconDanger, classes.actionBtn)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteOpen(true);
+                        }}
+                        disabled={loading}
+                        aria-label="Excluir ticket"
+                      >
+                        <DeleteOutline style={{ fontSize: ACTION_ICON_SIZE }} />
+                      </IconButton>
+                    </Tooltip>
+                  </>
                 )}
                 {ticket?.contact?.id ? (
                   <Tooltip title="Adicionar à lista">
@@ -1793,21 +1830,38 @@ const TicketListItemCustom = ({ setTabOpen, ticket, compact = false }) => {
                       </Tooltip>
                     )}
                   {ticket.status === "closed" && (
-                    <Tooltip title="Criar Novo Ticket">
-                      <IconButton
-                        size="small"
-                        className={clsx(classes.ticketQuickIcon, classes.ticketQuickIconSuccess, {
-                          [classes.ticketQuickIconCompact]: compact,
-                        })}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenNewTicketModal();
-                        }}
-                        disabled={loading}
-                      >
-                        <Add style={{ fontSize: quickIconSize }} />
-                      </IconButton>
-                    </Tooltip>
+                    <>
+                      <Tooltip title="Criar Novo Ticket">
+                        <IconButton
+                          size="small"
+                          className={clsx(classes.ticketQuickIcon, classes.ticketQuickIconSuccess, {
+                            [classes.ticketQuickIconCompact]: compact,
+                          })}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenNewTicketModal();
+                          }}
+                          disabled={loading}
+                        >
+                          <Add style={{ fontSize: quickIconSize }} />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="Excluir ticket do banco">
+                        <IconButton
+                          size="small"
+                          className={clsx(classes.ticketQuickIcon, classes.ticketQuickIconDanger, {
+                            [classes.ticketQuickIconCompact]: compact,
+                          })}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteOpen(true);
+                          }}
+                          disabled={loading}
+                        >
+                          <DeleteOutline style={{ fontSize: quickIconSizeSm }} />
+                        </IconButton>
+                      </Tooltip>
+                    </>
                   )}
                   {ticket?.contact?.id ? (
                     <Tooltip title="Adicionar à lista">
@@ -1937,6 +1991,39 @@ const TicketListItemCustom = ({ setTabOpen, ticket, compact = false }) => {
         contactName={ticket?.contact?.name}
         onSaved={(lists) => setLocalTicketLists(Array.isArray(lists) ? lists : [])}
       />
+
+      <Dialog
+        open={confirmDeleteOpen}
+        onClose={(e) => {
+          e?.stopPropagation?.();
+          if (!loading) setConfirmDeleteOpen(false);
+        }}
+        onClick={(e) => e.stopPropagation()}
+        aria-labelledby={`delete-ticket-dialog-${ticket.id}`}
+      >
+        <DialogTitle id={`delete-ticket-dialog-${ticket.id}`}>
+          Excluir atendimento #{ticket.id}?
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="textSecondary">
+            Essa ação remove permanentemente o atendimento e as mensagens dele do banco de dados.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDeleteOpen(false)} disabled={loading}>
+            Cancelar
+          </Button>
+          <Button
+            onClick={handleDeleteClosedTicket}
+            color="secondary"
+            variant="contained"
+            disableElevation
+            disabled={loading}
+          >
+            Excluir do banco
+          </Button>
+        </DialogActions>
+      </Dialog>
     </React.Fragment>
   );
 };

@@ -224,7 +224,7 @@ function buildSalesSideQuestSystemPrompt(params: {
       ? `CONTEXTO DO ROTEIRO (quando usar / não usar o funil comercial):\n${params.scriptContext.slice(0, 1800)}`
       : "",
     params.rulesText
-      ? `\n=== REGRAS GERAIS DO AGENTE (obrigatório seguir o comportamento) ===\n${params.rulesText.slice(0, 12000)}\n=== FIM REGRAS GERAIS ===`
+      ? `\n=== REGRAS GERAIS DO AGENTE (obrigatório seguir o comportamento) ===\n${params.rulesText.slice(0, 120000)}\n=== FIM REGRAS GERAIS ===`
       : "",
     params.sourcesForLlm
       ? `\n=== FATOS (${factSourcesLabel || "fontes do agente"}) ===\n${params.sourcesForLlm}\n=== FIM FATOS ===`

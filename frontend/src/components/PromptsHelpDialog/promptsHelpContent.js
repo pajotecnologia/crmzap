@@ -75,15 +75,15 @@ export const PROMPTS_HUB_HELP = {
     },
     {
       title: "Conteúdo do editor (GPT, Claude e Gemini)",
-      body: "Mesma estrutura nos provedores; só muda o modelo na aba Integração.",
+      body: "Mesma estrutura nos provedores; até 120.000 caracteres (~30.000 tokens) somando Regras Gerais + Roteiro.",
       bullets: [
-        "Regras gerais: tom, limites e contexto permanente",
-        "Roteiro: etapas (--- ou # ETAPA); / mídia, * variáveis",
-        "Ações: gatilhos inteligentes (salve o agente antes de configurar)",
-        "FAQ e Base de conhecimento: respostas e documentos de apoio",
-        "Integração: modelo, fila padrão e cor do cartão",
+        "Regras gerais: tom, horários de atendimento, limites e contexto permanente",
+        "Roteiro: etapas (--- ou # ETAPA); / mídia ou ação, * variáveis",
+        "Ações: gatilhos inteligentes (salve o agente antes de adicionar Consultar agenda, Agendamento, etc.)",
+        "Inventário, FAQ e Base de conhecimento: catálogo de produtos, perguntas rápidas e documentos",
+        "Integração: nome, modelo do provedor e fila padrão",
       ],
-      tip: "Claude inclui aba Teste para simular a conversa antes do WhatsApp.",
+      tip: "Para agenda/Google Calendar, adicione e ative as duas ações: Consultar agenda e Agendamento.",
     },
   ],
 };
@@ -94,13 +94,14 @@ export const PROMPTS_EDITOR_HELP = {
     "Configure um agente individual: personalidade, roteiro, conhecimento e automações. A API Key do provedor fica em Integrações (Open IA, Claude ou Gemini).",
   sections: [
     {
-      title: "Aba Regras gerais",
-      body: "Instruções permanentes para o modelo — manual do atendente virtual.",
+      title: "Aba Regras gerais e Parâmetros",
+      body: "Instruções permanentes para o modelo + configurações de comportamento na barra lateral (até 120.000 caracteres / ~30.000 tokens com o Roteiro).",
       bullets: [
-        "Tom de voz (formal, informal)",
-        "Produtos/serviços que pode mencionar",
-        "O que nunca deve dizer",
-        "Anexos: arquivos de referência",
+        "Nome, Função, Objetivo, Tom, Idioma, Estilo de escrita e Emojis",
+        "Delay de Resposta (s): pausa humanizada antes de enviar ao WhatsApp",
+        "Fluxo obrigatório / Permitir interrupção: define se segue etapas à risca ou responde dúvidas no meio do funil",
+        "IA pode improvisar / IA pode transferir humano: controle de autonomia e transbordo",
+        "FAQ ativo / Base ativa: liga ou desliga a consulta às abas de conhecimento",
       ],
     },
     {
@@ -116,13 +117,17 @@ export const PROMPTS_EDITOR_HELP = {
       ],
     },
     {
-      title: "Aba Ações",
-      body: "Gatilhos: quando o cliente diz X, executar automação (tag, fila, mensagem, etc.).",
+      title: "Aba Ações (Calendário, Leads e Transferência)",
+      body: "Automações executadas em tempo real. Salve o agente antes para liberar a inclusão de ações.",
       bullets: [
-        "Ativar ação na lista",
-        "Frases gatilho + interpretação semântica",
-        "Prompts extras: ideias de intenção do cliente",
+        "Consultar agenda: lê horários livres/ocupados no CRM + Google Calendar sem criar evento",
+        "Agendamento: valida conflito e grava reunião/demonstração no CRM + Google Calendar (agenda principal)",
+        "Parâmetros de agenda: Responsável, Duração da reunião (30min–2h), Início e Fim do expediente",
+        "Criar Lead / Criar atividade: cadastro interno no CRM (não interrompe a conversa com o cliente)",
+        "Transferir chamado: move para fila/atendente e pausa a IA nesse ticket",
+        "Inventário: usado para produtos, preços, estoque e reserva comercial de catálogo",
       ],
+      tip: "Sempre ative Consultar agenda e Agendamento juntas com a mesma Duração e horário de expediente.",
     },
     {
       title: "Aba FAQ",

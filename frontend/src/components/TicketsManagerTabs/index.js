@@ -22,6 +22,7 @@ import {
   ListFilter,
   Check,
   X,
+  Trash2,
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   Hash,
@@ -1262,6 +1263,26 @@ const TicketsManagerTabs = () => {
         setForceSearch((f) => !f);
         return data;
       }
+      if (bulkAction === "deleteClosed") {
+        const { data } = await api.post("/tickets/deleteAllClosed", {
+          queueIds: selectedQueueIds,
+          users: selectedUsers,
+          tags: selectedTags,
+          whatsappIds: selectedWhatsapp,
+          showAll: resolvedShowAll ? "true" : "false",
+          withUnreadMessages: onlyUnread ? "true" : "false",
+          updatedStart: dateStart && dateEnd ? dateStart : undefined,
+          updatedEnd: dateStart && dateEnd ? dateEnd : undefined,
+          dateStart: dateStart && dateEnd ? dateStart : undefined,
+          dateEnd: dateStart && dateEnd ? dateEnd : undefined,
+        });
+        toast.success(`${data.deleted || 0} ticket(s) excluído(s) do banco`);
+        if ((data.deleted || 0) === 0) {
+          toast.warning("Nenhum ticket resolvido encontrado para excluir.");
+        }
+        setForceSearch((f) => !f);
+        return data;
+      }
       return {};
     } catch (err) {
       toastError(err);
@@ -1548,6 +1569,22 @@ const TicketsManagerTabs = () => {
               </span>
             </Tooltip>
           )}
+          {tabOpen === "closed" && canUserBulkClose(user) && (
+            <Tooltip title="Excluir todos os resolvidos do banco de dados">
+              <span style={{ display: "inline-flex", flexShrink: 0 }}>
+                <button
+                  type="button"
+                  aria-label="Excluir todos"
+                  className={clsx(classes.bulkBtn, bulkIconOnly && classes.bulkBtnIconOnly)}
+                  disabled={bulkLoading || closedCount === 0}
+                  onClick={() => openBulkConfirm("deleteClosed")}
+                >
+                  <Trash2 size={16} color="#DC2626" />
+                  {!bulkIconOnly && <span className={classes.bulkBtnLabel}>Excluir todos</span>}
+                </button>
+              </span>
+            </Tooltip>
+          )}
           <span className={classes.toolbarDivider} aria-hidden />
           <Tooltip title={sortTickets ? "Mais antigos primeiro" : "Mais recentes primeiro"}>
             <IconButton
@@ -1636,7 +1673,13 @@ const TicketsManagerTabs = () => {
       <BulkActionModal
         open={bulkConfirmOpen}
         action={bulkAction}
-        totalEstimate={bulkAction === "accept" ? pendingCount : openCount}
+        totalEstimate={
+          bulkAction === "accept"
+            ? pendingCount
+            : bulkAction === "deleteClosed"
+              ? closedCount
+              : openCount
+        }
         onClose={handleBulkModalClose}
         onConfirm={handleBulkAction}
       />

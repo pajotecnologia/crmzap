@@ -144,10 +144,17 @@ const BulkActionModal = ({
   const mountedRef = useRef(true);
 
   const isClose = action === "close";
-  const title = isClose ? "Finalizar todos?" : "Aceitar todos?";
+  const isDeleteClosed = action === "deleteClosed";
+  const title = isClose
+    ? "Finalizar todos?"
+    : isDeleteClosed
+      ? "Excluir resolvidos?"
+      : "Aceitar todos?";
   const subtitle = isClose
     ? "Sem mensagem de despedida."
-    : "Atribuir a você.";
+    : isDeleteClosed
+      ? "Remove permanentemente do banco."
+      : "Atribuir a você.";
 
   const reset = useCallback(() => {
     setStep("confirm");
@@ -187,7 +194,7 @@ const BulkActionModal = ({
         setPercent(Math.min(99, Math.round((p / t) * 100)));
       }
       if (data.action === "bulkComplete") {
-        const count = Number(data.closed ?? data.accepted ?? 0);
+        const count = Number(data.closed ?? data.accepted ?? data.deleted ?? 0);
         const t = count || totalEstimate || 1;
         setTotal(t);
         setProcessed(t);
@@ -228,7 +235,7 @@ const BulkActionModal = ({
         timerRef.current = null;
       }
       const count = Number(
-        result?.closed ?? result?.accepted ?? estimate
+        result?.closed ?? result?.accepted ?? result?.deleted ?? estimate
       );
       setTotal(count || estimate);
       setProcessed(count || estimate);

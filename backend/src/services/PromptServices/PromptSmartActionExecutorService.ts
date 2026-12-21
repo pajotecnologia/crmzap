@@ -95,6 +95,28 @@ const TRANSFER_SLUG_ALIASES = [
   "transferirAtendimento"
 ];
 
+const AGENDA_QUERY_SLUG_ALIASES = [
+  "consultaragenda",
+  "consultar_agenda",
+  "verificaragenda",
+  "verificar_agenda",
+  "checaragenda",
+  "checar_agenda",
+  "veragenda"
+];
+
+function isAgendaQueryAlias(slug: string): boolean {
+  const s = String(slug || "").toLowerCase().trim();
+  const compact = s.replace(/[_-]/g, "");
+  return (
+    AGENDA_QUERY_SLUG_ALIASES.includes(s) ||
+    AGENDA_QUERY_SLUG_ALIASES.includes(compact) ||
+    compact.includes("consultaragenda") ||
+    compact.includes("verificaragenda") ||
+    compact.includes("checaragenda")
+  );
+}
+
 function isTransferAlias(slug: string): boolean {
   const s = String(slug || "").toLowerCase();
   return TRANSFER_SLUG_ALIASES.includes(s) || s.includes("transferir");
@@ -341,6 +363,19 @@ async function resolveSmartActionRow(
     });
     if (byScript) return byScript;
   }
+  if (isAgendaQueryAlias(trySlug) || isAgendaQueryAlias(script)) {
+    const all = await PromptSmartAction.findAll({ where: scopeWhere });
+    const exactTarget = all.find(
+      (a) =>
+        String(a.slug || "").toLowerCase() === trySlug.toLowerCase() ||
+        (script && String(a.slug || "").toLowerCase() === script.toLowerCase())
+    );
+    if (exactTarget) return exactTarget;
+    const byType = all.find((a) => String(a.type || "").toLowerCase() === "consultar_agenda");
+    if (byType) return byType;
+    const bySlug = all.find((a) => isAgendaQueryAlias(String(a.slug || "")));
+    if (bySlug) return bySlug;
+  }
   if (isTransferAlias(trySlug) || isTransferAlias(script)) {
     const all = await PromptSmartAction.findAll({ where: scopeWhere });
     if (script) {
@@ -379,6 +414,7 @@ function inferHandlerBranch(action: PromptSmartAction, logicalSlug: string): str
     agendamento: "agendamento"
   };
   if (byType[t]) return byType[t];
+  if (isAgendaQueryAlias(s) || isAgendaQueryAlias(log)) return "consultarAgenda";
   if (/transfer/.test(s) || isTransferAlias(s)) return "transferirChamado";
   if (
     log === "consultarprodutos" ||
@@ -1115,9 +1151,21 @@ async function handleConsultarAgenda(
       workEndHour: variables?.workEndHour
     });
 
+    let message = availability.message;
+    const asksBooked =
+      /\b(agendamentos?\s*(feitos?|marcados?|existentes?)?|o\s+que\s+tem\s+(marcado|agendado)|hor[aá]rios?\s+ocupados?|compromissos?)\b/i.test(
+        rawText
+      );
+    if (asksBooked && Array.isArray(availability.busySlots) && availability.busySlots.length > 0) {
+      const busyText = availability.busySlots
+        .map((slot) => `${slot.start} às ${slot.end}`)
+        .join(", ");
+      message = `${message}\nHorários ocupados nesse dia: ${busyText}.`;
+    }
+
     return {
       success: true,
-      message: availability.message,
+      message,
       data: availability
     };
   } catch (error) {

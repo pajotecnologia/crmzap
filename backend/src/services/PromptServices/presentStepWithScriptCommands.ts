@@ -495,6 +495,26 @@ export async function findPromptSmartActionRowByScriptSlug(
         rows.find((r) => lower(r.slug) === "agendamento" || lower(r.type) === "agendamento") || null;
       if (ag) return ag;
     }
+    const slCompact = sl.replace(/[_-]/g, "");
+    if (
+      slCompact === "consultaragenda" ||
+      slCompact === "verificaragenda" ||
+      slCompact === "checaragenda" ||
+      slCompact === "veragenda"
+    ) {
+      const cal =
+        rows.find((r) => {
+          const rt = lower(r.type);
+          const rs = lower(r.slug).replace(/[_-]/g, "");
+          return (
+            rt === "consultar_agenda" ||
+            rs === "consultaragenda" ||
+            rs === "verificaragenda" ||
+            rs === "checaragenda"
+          );
+        }) || null;
+      if (cal) return cal;
+    }
     /** Roteiro pode usar /transferirAtendimento enquanto o preset salva slug transferirchamado. */
     if (
       sl === "transferiratendimento" ||

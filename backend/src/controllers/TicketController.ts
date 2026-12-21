@@ -14,6 +14,7 @@ import ShowTicketService from "../services/TicketServices/ShowTicketService";
 import UpdateTicketService from "../services/TicketServices/UpdateTicketService";
 import BulkAcceptTicketsService from "../services/TicketServices/BulkAcceptTicketsService";
 import BulkCloseTicketsService from "../services/TicketServices/BulkCloseTicketsService";
+import BulkDeleteClosedTicketsService from "../services/TicketServices/BulkDeleteClosedTicketsService";
 import ListTicketsServiceKanban from "../services/TicketServices/ListTicketsServiceKanban";
 import TriggerFlowService from "../services/TicketServices/TriggerFlowService";
 import CreateLogTicketService from "../services/TicketServices/CreateLogTicketService";
@@ -505,13 +506,8 @@ export const remove = async (
   return res.status(200).json({ message: "ticket deleted" });
 };
 
-export const closeAll = async (
-  req: Request,
-  res: Response
-): Promise<Response> => {
-  const { companyId, id: requestUserId } = req.user;
+const parseBulkTicketFilters = (body: any) => {
   const {
-    status = "open",
     queueIds: queueIdsBody,
     users: usersBody,
     tags: tagsBody,
@@ -522,17 +518,14 @@ export const closeAll = async (
     dateEnd,
     updatedStart,
     updatedEnd
-  } = req.body || {};
+  } = body || {};
 
   const parseIdArray = (value: unknown): number[] => {
     if (!Array.isArray(value)) return [];
-    return value.map(Number).filter(n => !Number.isNaN(n));
+    return value.map(Number).filter((n) => !Number.isNaN(n));
   };
 
-  const result = await BulkCloseTicketsService({
-    companyId,
-    userId: +requestUserId,
-    status: status || "open",
+  return {
     queueIds: parseIdArray(queueIdsBody),
     users: parseIdArray(usersBody),
     tags: parseIdArray(tagsBody),
@@ -546,6 +539,21 @@ export const closeAll = async (
     dateEnd: typeof dateEnd === "string" ? dateEnd : undefined,
     updatedStart: typeof updatedStart === "string" ? updatedStart : undefined,
     updatedEnd: typeof updatedEnd === "string" ? updatedEnd : undefined
+  };
+};
+
+export const closeAll = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId, id: requestUserId } = req.user;
+  const { status = "open" } = req.body || {};
+
+  const result = await BulkCloseTicketsService({
+    companyId,
+    userId: +requestUserId,
+    status: status || "open",
+    ...parseBulkTicketFilters(req.body)
   });
 
   return res.status(200).json(result);
@@ -564,6 +572,21 @@ export const acceptAll = async (
     queueIds: Array.isArray(queueIds) ? queueIds.map(Number) : undefined,
     withUnreadMessages:
       withUnreadMessages === "true" || withUnreadMessages === true
+  });
+
+  return res.status(200).json(result);
+};
+
+export const deleteAllClosed = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId, id: requestUserId } = req.user;
+
+  const result = await BulkDeleteClosedTicketsService({
+    companyId,
+    userId: +requestUserId,
+    ...parseBulkTicketFilters(req.body)
   });
 
   return res.status(200).json(result);

@@ -43,6 +43,8 @@ ticketRoutes.delete("/tickets/:ticketId", isAuth, TicketController.remove);
 
 ticketRoutes.post("/tickets/closeAll", isAuth, TicketController.closeAll);
 
+ticketRoutes.post("/tickets/deleteAllClosed", isAuth, TicketController.deleteAllClosed);
+
 ticketRoutes.post("/tickets/acceptAll", isAuth, TicketController.acceptAll);
 
 ticketRoutes.post(

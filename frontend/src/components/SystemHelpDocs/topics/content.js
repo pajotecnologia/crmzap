@@ -45,9 +45,9 @@ export const HELP_CONTENT = {
         title: "Abas de status",
         body: "Cada aba filtra tickets por situação no fluxo de atendimento.",
         bullets: [
-          "Em atendimento: tickets que você ou a equipe já assumiu",
+          "Atendimento: tickets em conversa ativa (humano ou Agente IA)",
           "Aguardando: na fila, ainda sem atendente responsável",
-          "Finalizado: histórico encerrado",
+          "Resolvidos: histórico encerrado — permite Criar Novo Ticket ou Excluir do banco (individual na lixeira do card ou em massa em Excluir todos)",
           "Grupos: conversas de grupo (se permitido no usuário/conexão)",
         ],
       },
@@ -222,21 +222,22 @@ export const HELP_CONTENT = {
   ),
 
   schedules: doc(
-    "Agendamentos",
-    "Programe envio de mensagens WhatsApp em data e hora definidas.",
+    "Calendário e Agendamentos",
+    "Visualize compromissos do CRM e do Google Calendar em um só lugar, agende mensagens e configure a agenda para o Agente IA.",
     [
       {
-        title: "Criar agendamento",
+        title: "Google Calendar integrado",
         bullets: [
-          "Escolha conexão e contato (ou lista)",
-          "Defina data/hora e mensagem",
-          "Confirme — aparece no calendário/lista da página",
+          "Conecte sua conta Google aceitando permissões de leitura e criação de eventos",
+          "Ligue 'Exibir eventos Google' para visualizar todas as subagendas separadas por cores",
+          "Clique em qualquer evento para Editar (título, horário, descrição) ou Excluir sem prefixos automáticos",
+          "Botão 'Sincronizar agora' atualiza os eventos evitando duplicidade",
         ],
       },
       {
-        title: "Calendário e estatísticas",
-        body: "Visualize agendamentos por dia/semana. Estatísticas mostram enviados, pendentes e falhas.",
-        tip: "Conexão deve estar conectada no horário do disparo.",
+        title: "Como o Agente IA usa o calendário",
+        body: "Na aba Ações do Agente IA, habilite 'Consultar agenda' (para checar horários livres/ocupados no CRM + Google Calendar) e 'Agendamento' (para gravar na agenda principal do Google Calendar conectado).",
+        tip: "Configure a mesma Duração da reunião e o horário de expediente (ex.: 08:00/09:00 às 17:00) nas duas ações e detalhe dias da semana nas Regras Gerais.",
       },
     ]
   ),

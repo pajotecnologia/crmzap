@@ -652,7 +652,7 @@ export function expandPromptV2ToLegacy(
     agente: name,
     funcao: String(agent.role || ""),
     personalidade: "",
-    instrucoes: generalRules.slice(0, 12000),
+    instrucoes: generalRules.slice(0, 120000),
     formalidade: String(agent.formality || ""),
     saudacao: String(agent.messages?.initial || ""),
     despedida: "",

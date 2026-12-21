@@ -192,5 +192,5 @@ export const modelInfo = {
   }
 };
 
-/** Limite exibido no contador (caracteres) — ajuste conforme plano comercial. */
-export const PLAN_PROMPT_CHAR_LIMIT = 15000;
+/** Limite exibido no contador (caracteres) — ~30.000 tokens (120.000 caracteres). */
+export const PLAN_PROMPT_CHAR_LIMIT = 120000;
