@@ -62,6 +62,7 @@ async function deliverOrchestratorReply(params: {
   text: string;
   userText: string;
   retryDepth?: number;
+  bypassRepeatedQuestion?: boolean;
   channel?: string;
   connection?: Whatsapp;
 }): Promise<number> {
@@ -210,7 +211,10 @@ async function deliverOrchestratorReply(params: {
     if (!hasCustomerVisibleText(safeBlock)) continue;
     if (isAgentOutboundGuardEnabled()) {
       const guard = shouldSendOutbound(safeBlock, params.ticket, params.prompt.id);
-      if (!guard.send) {
+      if (
+        !guard.send &&
+        !(params.bypassRepeatedQuestion && guard.reason === "repeated-question")
+      ) {
         blocked += 1;
         blockedReasons.push(guard.reason || "blocked");
         logger.info(`[AGENT-INBOUND-QUEUE] outbound guard (${guard.reason}) ticket=${params.ticket.id}`);
@@ -255,9 +259,23 @@ async function deliverOrchestratorReply(params: {
       return deliverOrchestratorReply({
         ...params,
         text: llmReply,
-        retryDepth: depth + 1
+        retryDepth: depth + 1,
+        bypassRepeatedQuestion: true
       });
     }
+  }
+  if (
+    sent === 0 &&
+    blocked > 0 &&
+    !params.bypassRepeatedQuestion &&
+    blockedReasons.length > 0 &&
+    blockedReasons.every((r) => r === "repeated-question")
+  ) {
+    return deliverOrchestratorReply({
+      ...params,
+      retryDepth: depth + 1,
+      bypassRepeatedQuestion: true
+    });
   }
 
   // Fila inbound não passava por sendSmartAgentTextBlocks — sem isto o ticket

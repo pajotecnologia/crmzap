@@ -2086,6 +2086,44 @@ export async function runAgentOrchestrator(
       : [];
     const lastAsst = lastAssistantText(recentMessages);
 
+    const buildSilentCrmBlockedOrFailedOutcome = async (
+      fallbackReason: string,
+      rawReply: string,
+      missing: string[],
+      failedAction?: { slug: string | null; message?: string },
+      actionRes?: AgentOrchestratorResult["actionResult"]
+    ): Promise<AgentOrchestratorResult> => {
+      const candidate = String(rawReply || decision.decision.nextQuestion || "").trim();
+      const guarded = candidate
+        ? applyAgentOrchestratorGuardrails(candidate, {
+            lastAssistantText: lastAsst,
+            missingData: missing,
+            actionConfirmed: false
+          }).trim()
+        : "";
+      if (guarded) {
+        await persistSemanticState(params.ticket, params.prompt, decision, {
+          userText: params.userText,
+          usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText,
+          reply: guarded,
+          ...(failedAction ? { action: { slug: failedAction.slug, success: false, message: failedAction.message } } : {})
+        });
+        return {
+          handled: true,
+          reply: guarded,
+          decision,
+          ...(actionRes ? { actionResult: actionRes } : {})
+        };
+      }
+      return {
+        handled: false,
+        reply: "",
+        decision,
+        ...(actionRes ? { actionResult: actionRes } : {}),
+        fallbackReason
+      };
+    };
+
     if (isLeadAction) {
       if (
         !leadExecutionAuthorized({
@@ -2099,17 +2137,11 @@ export async function runAgentOrchestrator(
         logger.info(
           `[AGENT-ORCH] criar lead bloqueado ticket=${params.ticket.id} — sem interesse/dados conforme gatilhos da ação`
         );
-        const reply = applyAgentOrchestratorGuardrails(decision.reply || "", {
-          lastAssistantText: lastAsst,
-          missingData: decision.understanding.missingData,
-          actionConfirmed: false
-        });
-        await persistSemanticState(params.ticket, params.prompt, decision, {
-          userText: params.userText,
-          usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText,
-          reply
-        });
-        return { handled: true, reply, decision };
+        return buildSilentCrmBlockedOrFailedOutcome(
+          "lead_blocked_empty_reply",
+          decision.reply || "",
+          decision.understanding.missingData
+        );
       }
       actionVariables = { ...actionVariables, leadAuthorized: true };
     }
@@ -2127,17 +2159,11 @@ export async function runAgentOrchestrator(
         logger.info(
           `[AGENT-ORCH] criar atividade bloqueado ticket=${params.ticket.id} — sem gatilho configurado na conversa`
         );
-        const reply = applyAgentOrchestratorGuardrails(decision.reply || "", {
-          lastAssistantText: lastAsst,
-          missingData: decision.understanding.missingData,
-          actionConfirmed: false
-        });
-        await persistSemanticState(params.ticket, params.prompt, decision, {
-          userText: params.userText,
-          usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText,
-          reply
-        });
-        return { handled: true, reply, decision };
+        return buildSilentCrmBlockedOrFailedOutcome(
+          "activity_blocked_empty_reply",
+          decision.reply || "",
+          decision.understanding.missingData
+        );
       }
       actionVariables = { ...actionVariables, activityAuthorized: true };
     }
@@ -2159,23 +2185,13 @@ export async function runAgentOrchestrator(
         : silentFail
           ? decision.reply || ""
           : result.message || decision.reply || "Consigo seguir, mas preciso confirmar uma informacao antes.";
-      const guardedFallbackReply = applyAgentOrchestratorGuardrails(fallbackReply, {
-        lastAssistantText: lastAssistantText(recentMessages),
-        missingData: missing,
-        actionConfirmed: false
-      });
-      await persistSemanticState(params.ticket, params.prompt, decision, {
-        userText: params.userText,
-        usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText,
-        reply: guardedFallbackReply,
-        action: { slug: decision.decision.actionSlug, success: false, message: result.message }
-      });
-      return {
-        handled: true,
-        reply: guardedFallbackReply,
-        decision,
-        actionResult: result
-      };
+      return buildSilentCrmBlockedOrFailedOutcome(
+        "silent_action_failed_empty_reply",
+        fallbackReply,
+        missing,
+        { slug: decision.decision.actionSlug, message: result.message },
+        result
+      );
     }
     await persistSemanticState(params.ticket, params.prompt, decision, {
       userText: params.userText,

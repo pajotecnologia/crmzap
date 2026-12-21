@@ -89,6 +89,7 @@ import {
   userExpressesSoftDeclineOrDeferral
 } from "../../helpers/assistantUserDeclineIntent";
 import { resolveEffectiveAgentFeaturesForCompany } from "../../helpers/agentFeatureFlags";
+import { isSilentCustomerSmartActionSlug } from "../../helpers/assistantCrmActionIntent";
 
 type Session = any;
 
@@ -1173,7 +1174,11 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
         step.attachments
       );
     }
-    const executedActionsCount = (scriptMeta.executedCommands || []).filter((c) => c.kind === "action").length;
+    const executedActionsCount = (scriptMeta.executedCommands || []).filter(
+      (c) =>
+        c.kind === "action" &&
+        !isSilentCustomerSmartActionSlug(String(c.slug || "").replace(/-/g, ""))
+    ).length;
     const executedMediaCount = (scriptMeta.executedCommands || []).filter((c) => c.kind === "media").length;
     if (executedActionsCount > 0) bumpRuntimeCounter(ticket, FLOW_ACTION_COUNTER_KEY, executedActionsCount);
     if (executedMediaCount > 0) bumpRuntimeCounter(ticket, FLOW_SENT_COUNTER_KEY, executedMediaCount);
@@ -1402,11 +1407,10 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
               companyId: ticket.companyId,
               sector: "WhatsApp"
             });
-            bumpRuntimeCounter(ticket, FLOW_ACTION_COUNTER_KEY);
+            /* Lead é ação interna sem mensagem ao cliente — não contar como saída entregue para permitir continuidade do atendimento. */
           } catch (e) {
             logger.error(`[ATTENDANCE-FLOW] create_lead falhou ticket ${ticket.id}:`, e);
           }
-          /* Lead é ação interna — sem mensagem extra ao cliente. */
         }
         await markInboundHandled();
       } else {

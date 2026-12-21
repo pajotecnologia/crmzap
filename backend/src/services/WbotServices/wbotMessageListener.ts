@@ -2650,6 +2650,7 @@ async function sendSmartAgentTextBlocks(params: {
   verifyFromMe?: boolean;
   userText?: string;
   skipLlmBlockedReprocess?: boolean;
+  bypassRepeatedQuestion?: boolean;
 }): Promise<number> {
   let outboundText = String(params.text || "");
   if (
@@ -2680,7 +2681,10 @@ async function sendSmartAgentTextBlocks(params: {
     if (!hasCustomerVisibleText(safeBlock)) continue;
     if (isAgentOutboundGuardEnabled()) {
       const guard = shouldSendOutbound(safeBlock, params.ticket, params.prompt.id);
-      if (!guard.send) {
+      if (
+        !guard.send &&
+        !(params.bypassRepeatedQuestion && guard.reason === "repeated-question")
+      ) {
         blocked += 1;
         blockedReasons.push(guard.reason || "blocked");
         logger.info(`[OUTBOUND-GUARD] bloqueando ${params.guardLabel} (${guard.reason}) ticket=${params.ticket.id}`);
@@ -2737,9 +2741,24 @@ async function sendSmartAgentTextBlocks(params: {
         ...params,
         text: llmReply,
         guardLabel: `${params.guardLabel} reprocessado pela LLM`,
-        skipLlmBlockedReprocess: true
+        skipLlmBlockedReprocess: true,
+        bypassRepeatedQuestion: true
       });
     }
+  }
+  if (
+    sent === 0 &&
+    blocked > 0 &&
+    !params.bypassRepeatedQuestion &&
+    blockedReasons.length > 0 &&
+    blockedReasons.every((r) => r === "repeated-question")
+  ) {
+    return sendSmartAgentTextBlocks({
+      ...params,
+      guardLabel: `${params.guardLabel} (liberação repeated-question)`,
+      skipLlmBlockedReprocess: true,
+      bypassRepeatedQuestion: true
+    });
   }
   if (sent === 0 && blocked > 0) {
     logger.warn(
