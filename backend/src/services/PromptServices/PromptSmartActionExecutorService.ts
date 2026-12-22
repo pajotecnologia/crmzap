@@ -1404,8 +1404,14 @@ function resolveAgendamentoWhen(variables?: Record<string, unknown>): Date | nul
   const v = variables.date;
   if (v instanceof Date && !isNaN(v.getTime())) return v;
   if (typeof v === "string" && v.trim()) {
-    const d = new Date(v);
+    const raw = v.trim();
+    const normalizedIso = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/.test(raw)
+      ? `${raw.replace(" ", "T")}-03:00`
+      : raw;
+    const d = new Date(normalizedIso);
     if (!isNaN(d.getTime())) return d;
+    const parsedFromVar = parseDateTimeFromText(raw);
+    if (parsedFromVar.matched && parsedFromVar.date) return parsedFromVar.date;
   }
   const reply = variables.customerReply ?? variables.lastUserMessage;
   if (typeof reply === "string" && reply.trim()) {

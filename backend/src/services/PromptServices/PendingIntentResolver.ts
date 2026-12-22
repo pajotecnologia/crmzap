@@ -630,9 +630,15 @@ export async function resolvePendingIntents(
           );
           if (result.success) {
             satisfied.push(intent.kind);
-            const silent = isSilentCustomerSmartActionSlug(slug);
-            if (!silent && result.message) resolutionMessage = result.message;
-            return true;
+            const silent = isSilentCustomerSmartActionSlug(slug) || intent.kind === "create_contact";
+            if (silent) {
+              return false;
+            }
+            if (result.message) {
+              resolutionMessage = result.message;
+              return true;
+            }
+            return false;
           }
           return false;
         }

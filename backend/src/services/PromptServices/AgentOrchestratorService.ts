@@ -2036,12 +2036,31 @@ export async function runAgentOrchestrator(
         slugLower.includes("agend"));
     if (isScheduleAction) {
       const userDate = userProvidesScheduleDateTime(params.userText);
+      const lastAsstDate = !userDate.matched
+        ? userProvidesScheduleDateTime(lastAssistantText(recentMessages))
+        : { matched: false, date: null };
       const agentOffer = assistantTextImpliesSchedulingOffer(decision.reply || "");
       const userAsked = userRequestsScheduling(params.userText);
+      const userConfirmedPriorOffer =
+        lastAsstDate.matched &&
+        lastAsstDate.date &&
+        /^(sim|ok|pode|pode\s+ser|claro|confirmo|fechado|combinado|beleza|perfeito)\b/i.test(
+          String(params.userText || "").trim()
+        );
       if (userDate.matched && userDate.date) {
         actionVariables = {
           ...actionVariables,
           date: userDate.date,
+          customerReply: params.userText,
+          lastUserMessage: params.userText,
+          scheduleAuthorized: true
+        };
+      } else if (actionVariables.date || userConfirmedPriorOffer) {
+        actionVariables = {
+          ...actionVariables,
+          ...(actionVariables.date
+            ? {}
+            : { date: lastAsstDate.date }),
           customerReply: params.userText,
           lastUserMessage: params.userText,
           scheduleAuthorized: true

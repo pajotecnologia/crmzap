@@ -4164,13 +4164,15 @@ const handleOpenAi = async (
             } catch {
               /* ignore */
             }
-            await markAgentProcessingFinished({
-              ticket,
-              promptId: prompt.id,
-              wid: msg?.key?.id || null,
-              ok: true
-            });
-            return connectionAgentReplySent(ticket);
+            if (connectionAgentReplySent(ticket) || isTicketTransferredToHuman(ticket)) {
+              await markAgentProcessingFinished({
+                ticket,
+                promptId: prompt.id,
+                wid: msg?.key?.id || null,
+                ok: true
+              });
+              return connectionAgentReplySent(ticket);
+            }
           }
         } catch (e) {
           logger.warn(`[INTENT-RESOLVER] ticket ${ticket.id} (pre-orquestrador LLM-first):`, e as any);
@@ -4675,7 +4677,9 @@ const handleOpenAi = async (
             userText: bodyMessage
           });
         }
-        return connectionAgentReplySent(ticket);
+        if (connectionAgentReplySent(ticket) || isTicketTransferredToHuman(ticket)) {
+          return connectionAgentReplySent(ticket);
+        }
       }
     } catch (e) {
       logger.warn(`[INTENT-RESOLVER] ticket ${ticket.id}: erro —`, e as any);
