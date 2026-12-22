@@ -2,7 +2,7 @@ import React, { forwardRef, useState } from "react";
 import clsx from "clsx";
 import { makeStyles } from "@material-ui/core/styles";
 import { Avatar, ButtonBase } from "@material-ui/core";
-import { Bell, HelpCircle, Sun, Moon, EllipsisVertical } from "lucide-react";
+import { Bell, HelpCircle, Sun, Moon, EllipsisVertical, Sparkles } from "lucide-react";
 
 import NotificationsPopOver from "../components/NotificationsPopOver";
 import PageHelpDialog from "../components/PageHelpDialog";
@@ -420,7 +420,7 @@ const DesktopSidebarFooter = ({
         <FooterRow
           classes={classes}
           collapsed={collapsed}
-          icon={HelpCircle}
+          icon={Sparkles}
           label="Novidades"
           tooltipTitle={
             changelogVersion ? `Novidades da versão v${changelogVersion}` : "Novidades da versão"

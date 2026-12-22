@@ -15,6 +15,7 @@ import logger from "../../utils/logger";
 import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
 import Prompt from "../../models/Prompt";
+import Message from "../../models/Message";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
 import { normalizeAgentConversationalMemory } from "../../helpers/agentConversationalMemory";
 import PromptSmartAction from "../../models/PromptSmartAction";
@@ -29,6 +30,8 @@ import {
 } from "../../helpers/assistantTransferIntent";
 import {
   assistantTextImpliesSchedulingOffer,
+  extractConfirmedOfferDateTimeFromAssistant,
+  userConfirmsOfferedSchedule,
   userMessageMatchesSchedulingTriggers,
   userProvidesScheduleDateTime,
   userRequestsScheduling
@@ -62,6 +65,7 @@ function memoryActionVariables(ticket: Ticket, promptId?: number | null): Record
   const dw = normalizeTicketDataWebhook((ticket as any).dataWebhook) as Record<string, any>;
   const agentState = (dw.agentState && typeof dw.agentState === "object" ? dw.agentState : {}) as Record<string, any>;
   const memory = normalizeAgentConversationalMemory(agentState.conversationalMemory, Number(promptId || 0));
+  const llmFirst = (agentState.llmFirstState && typeof agentState.llmFirstState === "object" ? agentState.llmFirstState : {}) as Record<string, any>;
   const facts = memory.knownFacts || {};
   return {
     ...(facts.name ? { name: facts.name } : {}),
@@ -72,9 +76,30 @@ function memoryActionVariables(ticket: Ticket, promptId?: number | null): Record
     ...(facts.interest ? { interest: facts.interest } : {}),
     ...(facts.objective ? { objective: facts.objective } : {}),
     ...(facts.preferredTime ? { preferredTime: facts.preferredTime } : {}),
+    ...(llmFirst.lastReply ? { lastAssistantFullReply: llmFirst.lastReply } : {}),
     ...(memory.lastAssistantQuestion ? { lastAssistantQuestion: memory.lastAssistantQuestion } : {}),
     ...(memory.lastUserAnswer ? { lastUserAnswer: memory.lastUserAnswer } : {})
   };
+}
+
+async function resolveFullLastAssistantText(
+  ticket: Ticket,
+  rememberedVars: Record<string, unknown>
+): Promise<string> {
+  const fromMemory = String(rememberedVars.lastAssistantFullReply || "").trim();
+  if (fromMemory) return fromMemory;
+  try {
+    const lastOut = await Message.findOne({
+      where: { ticketId: ticket.id, fromMe: true },
+      order: [["createdAt", "DESC"]],
+      attributes: ["body"]
+    });
+    const body = String((lastOut as any)?.body || "").trim();
+    if (body) return body;
+  } catch {
+    /* fallback memória */
+  }
+  return String(rememberedVars.lastAssistantQuestion || "").trim();
 }
 
 function pendingIntentsFromTicket(ticket: Ticket): PendingIntent[] {
@@ -242,13 +267,22 @@ async function tryInboundScheduleResolution(
   const agentOffered = assistantTextImpliesSchedulingOffer(lastAssistantText);
   const hasPendingSchedule = existingIntents.some((i) => i.kind === "schedule");
   const { matched: hasDate, date } = userProvidesScheduleDateTime(body);
+  const userConfirmedOffer = !hasDate && userConfirmsOfferedSchedule(body);
+  const offeredFromAssistant = userConfirmedOffer
+    ? extractConfirmedOfferDateTimeFromAssistant(lastAssistantText)
+    : { matched: false, date: null };
+  const resolvedDate = hasDate && date ? date : offeredFromAssistant.matched ? offeredFromAssistant.date : null;
 
   const scheduleContext =
-    userAsked || userPatternHit || agentOffered || hasPendingSchedule;
+    userAsked ||
+    userPatternHit ||
+    agentOffered ||
+    hasPendingSchedule ||
+    Boolean(offeredFromAssistant.matched && offeredFromAssistant.date);
 
   if (!scheduleContext) return null;
 
-  if (hasDate && date) {
+  if (resolvedDate) {
     const dw = normalizeTicketDataWebhook((ticket as any).dataWebhook) as Record<string, any>;
     const agentState = (dw.agentState && typeof dw.agentState === "object" ? dw.agentState : {}) as Record<
       string,
@@ -281,7 +315,7 @@ async function tryInboundScheduleResolution(
           ...rememberedVars,
           customerReply: body,
           lastUserMessage: body,
-          date,
+          date: resolvedDate,
           scheduleAuthorized: true
         },
         {
@@ -300,7 +334,7 @@ async function tryInboundScheduleResolution(
         };
       }
     } catch (e) {
-      logger.warn("[PendingIntentResolver] agendamento inbound com data falhou:", e as any);
+      logger.warn("[PendingIntentResolver] agendamento inbound falhou:", e as any);
     }
     return null;
   }
@@ -340,7 +374,7 @@ export async function resolvePendingIntents(
   }
 
   const rememberedVars = memoryActionVariables(ticket, prompt?.id);
-  const lastAssistantText = String(rememberedVars.lastAssistantQuestion || "");
+  const lastAssistantText = await resolveFullLastAssistantText(ticket, rememberedVars);
 
   /** Pedido explícito do cliente ou palavra-chave configurada na ação Transferir Chamado. */
   if (prompt) {

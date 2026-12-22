@@ -611,7 +611,7 @@ export async function presentStepWithScriptCommands(params: {
   /** Etapa do fluxo de atendimento — evita deduplicar a mesma ação em passos diferentes do roteiro. */
   attendanceFlowStep?: number;
 }): Promise<{
-  executedCommands: Array<{ kind: "action" | "media"; slug: string }>;
+  executedCommands: Array<{ kind: "action" | "media"; slug: string; success?: boolean }>;
   deferredActions: Array<{ slug: string; actionId: number; kind?: string }>;
 }> {
   const {
@@ -636,7 +636,7 @@ export async function presentStepWithScriptCommands(params: {
   let working = sliceAgentStepTextForInitialSend(String(stepText || ""));
   const lines = working.split(/\n/);
   const textBuffer: string[] = [];
-  const executedCommands: Array<{ kind: "action" | "media"; slug: string }> = [];
+  const executedCommands: Array<{ kind: "action" | "media"; slug: string; success?: boolean }> = [];
   const deferredActions: Array<{ slug: string; actionId: number; kind?: string }> = [];
 
   const flushText = async () => {
@@ -803,12 +803,12 @@ export async function presentStepWithScriptCommands(params: {
           continue;
         }
 
-        executedCommands.push({ kind: "action", slug });
         const actionResult = await executeSmartAction(actionSlug, prompt, ticket, contact, execVars, {
           smartActionId: action.id,
           scriptSlug: slug,
           attendanceFlowStep
         });
+        executedCommands.push({ kind: "action", slug, success: actionResult.success === true });
 
         const isTransferAction =
           actionSlug === "transferirChamado" || actionSlug === "transferirAtendimento";

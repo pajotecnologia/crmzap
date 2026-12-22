@@ -1,270 +1,212 @@
-# Manual Completo do Sistema — Pajo CRM / PajoZap
+# Manual Completo do Sistema — Passo a Passo ("Como Fazer")
 
-Este manual explica, passo a passo e em linguagem simples, **como configurar e usar o sistema do zero**, **o que precisa estar habilitado** e **para que serve cada parâmetro**.
+Este manual explica, passo a passo e em linguagem simples, **como configurar e operar cada módulo do sistema do zero**, **o que precisa estar habilitado antes** e **para que serve cada parâmetro**.
+
+> No sistema web, este mesmo guia interativo (com busca e índice rápido) fica em **Menu → Ajuda (`/helps`)** ou pelo botão **Abrir Manual Completo** dentro de **Novidades**.
 
 ---
 
-## Sumário Rápido
+## Sumário Rápido ("Quero configurar...")
 
-1. [Checklist: O que precisa estar habilitado para tudo funcionar](#1-checklist-o-que-precisa-estar-habilitado-para-tudo-funcionar)
-2. [Conexões (WhatsApp Web, API Oficial e Cancelar Conexão Pendente)](#2-conexões-whatsapp-web-api-oficial-e-cancelar-conexão-pendente)
+1. [Primeiros Passos — Checklist geral do que habilitar](#1-primeiros-passos--checklist-geral-do-que-habilitar)
+2. [Conexões WhatsApp (WhatsApp Web, API Oficial e Cancelar Pendente)](#2-conexões-whatsapp-whatsapp-web-api-oficial-e-cancelar-pendente)
 3. [Integrações de IA (OpenAI, Claude, Gemini e Grok)](#3-integrações-de-ia-openai-claude-gemini-e-grok)
-4. [Google Calendar (Sincronização, Cores por Agenda, Editar e Excluir)](#4-google-calendar-sincronização-cores-por-agenda-editar-e-excluir)
-5. [Agentes IA — Passo a passo e explicação de todos os parâmetros](#5-agentes-ia--passo-a-passo-e-explicação-de-todos-os-parâmetros)
-6. [Como fazer a IA consultar o Google Calendar e agendar automaticamente](#6-como-fazer-a-ia-consultar-o-google-calendar-e-agendar-automaticamente)
-7. [Diferença entre Agendar Reunião/Demonstração vs Reserva de Produto](#7-diferença-entre-agendar-reuniãodemonstração-vs-reserva-de-produto)
-8. [Atendimentos (Tickets): Novo Atendimento, Transferência e Excluir Resolvidos do Banco](#8-atendimentos-tickets-novo-atendimento-transferência-e-excluir-resolvidos-do-banco)
-9. [Perguntas Frequentes e Solução de Problemas](#9-perguntas-frequentes-e-solução-de-problemas)
+4. [FlowBuilder (Passo a Passo completo + Todos os Blocos/Nós)](#4-flowbuilder-passo-a-passo-completo--todos-os-blocosnós)
+5. [Ativar Fluxos no WhatsApp (Campanhas de Fluxo e Fluxos Padrão)](#5-ativar-fluxos-no-whatsapp-campanhas-de-fluxo-e-fluxos-padrão)
+6. [Agente IA — Passo a passo e todos os parâmetros explicados](#6-agente-ia--passo-a-passo-e-todos-os-parâmetros-explicados)
+7. [Google Calendar (Cores por agenda, Editar, Excluir e Sincronização)](#7-google-calendar-cores-por-agenda-editar-excluir-e-sincronização)
+8. [Fazer a IA consultar a agenda e gravar no Google Calendar](#8-fazer-a-ia-consultar-a-agenda-e-gravar-no-google-calendar)
+9. [Diferença entre Consultar Agenda, Agendamento, Reserva de Produto e Atividade](#9-diferença-entre-consultar-agenda-agendamento-reserva-de-produto-e-atividade)
+10. [Filas & Chatbot](#10-filas--chatbot)
+11. [Atendimentos, Respostas Rápidas e Excluir da aba Resolvidos](#11-atendimentos-respostas-rápidas-e-excluir-da-aba-resolvidos)
+12. [Campanhas em Massa e Listas de Contatos](#12-campanhas-em-massa-e-listas-de-contatos)
+13. [Contatos, Tags, Kanban, Leads e Vendas, Atividades e Projetos](#13-contatos-tags-kanban-leads-e-vendas-atividades-e-projetos)
+14. [Usuários, Horários de Funcionamento, Configurações e API & MCP](#14-usuários-horários-de-funcionamento-configurações-e-api--mcp)
+15. [Solução de Problemas](#15-solução-de-problemas)
 
 ---
 
-## 1. Checklist: O que precisa estar habilitado para tudo funcionar
+## 1. Primeiros Passos — Checklist geral do que habilitar
 
-Antes de testar no WhatsApp, confira se estes **5 pontos** estão ligados:
+Antes de testar qualquer atendimento automático, siga esta ordem:
 
-| Módulo | Onde ir | O que habilitar |
-|---|---|---|
-| **1. Conexão WhatsApp** | Menu → **Integrações** → **WhatsApp Web** (ou **API Oficial**) | Status **Conectado** (`CONNECTED`) e, se quiser atendimento automático, **Agente IA vinculado** na conexão. |
-| **2. Provedor de IA** | Menu → **Integrações** → **Open IA / Claude / Gemini / Grok** | API Key válida preenchida + chave **Ativa** (com saldo/créditos na conta do provedor). |
-| **3. Agente IA configurado** | Menu → **Agente IA** → **Editar agente** | **Nome**, **Modelo** escolhido na aba **Integração**, **Regras Gerais** preenchidas e botão **Salvar** clicado. |
-| **4. Ações Inteligentes ligadas** | Dentro do Agente → aba **Ações** | Adicionar e deixar com a chave **ligada (azul)** as ações que o agente vai usar (ex.: **Consultar agenda**, **Agendamento**, **Transferir chamado**, **Criar Lead**). |
-| **5. Google Calendar conectado** | Menu → **Calendário** (ou **Integrações** → **Google Calendário**) | Conta Google autorizada e **Ativa**, com permissão de **leitura e gravação de eventos**. |
+1. **Criar Filas:** **Atendimento → Filas & Chatbot** → crie os setores (ex.: *Comercial*, *Suporte*).
+2. **Conectar WhatsApp:** **Integrações → WhatsApp Web** (ou API Oficial) → **Administrar → + Criar conexão**.
+3. **Configurar Provedor de IA (se usar IA):** **Integrações → Open IA / Claude / Gemini / Grok** → cole e ative a chave.
+4. **Criar Agente IA ou Fluxo no FlowBuilder:** configure em **Agente IA** ou **Automações → Flow Builder**.
+5. **Vincular na Conexão ou Gatilho:** ligue o Agente IA na conexão WhatsApp, ou vincule o FlowBuilder em **Campanhas de Fluxo** / **Fluxos Padrão** / **Conexão**.
+6. **Conectar Google Calendar (se for agendar):** **Calendário** → autorize a conta Google.
+7. **Testar com outro número:** envie mensagem de outro WhatsApp (não do próprio WhatsApp conectado).
 
 ---
 
-## 2. Conexões (WhatsApp Web, API Oficial e Cancelar Conexão Pendente)
+## 2. Conexões WhatsApp (WhatsApp Web, API Oficial e Cancelar Pendente)
 
-### Como conectar um WhatsApp Web (QR Code)
-1. Vá em **Integrações** → **WhatsApp Web** → **Administrar**.
-2. Clique em **+ Criar conexão**.
-3. Preencha o **Nome da conexão** (ex.: `pajo tecnologia`).
-4. (Opcional) Vincule um **Agente IA** e/ou **Filas** se não usar agente direto na conexão.
-5. Escaneie o **QR Code** no WhatsApp do celular em **Dispositivos conectados**.
-6. Aguarde o status mudar para **Conectado**.
+### Passo a passo
+1. Acesse **Integrações → WhatsApp Web → Administrar → + Criar conexão**.
+2. Preencha o **Nome da conexão** e defina se é padrão.
+3. (Opcional) Vincule um **Agente IA** diretamente na conexão (ou deixe vazio caso queira rodar **Filas/Chatbot/FlowBuilder** puros).
+4. Salve, clique em **QR Code** e escaneie no celular em **WhatsApp → Dispositivos conectados**.
+5. Aguarde o status **Conectado**.
 
-### Se a conexão ficar travada em "Pendente" / "Abrindo" (`PENDING` / `OPENING`)
-- Não é necessário apagar a conexão e perder suas configurações de agente, fila e mensagens.
-- No card da conexão pendente, clique no botão **Cancelar** para interromper a tentativa travada, aguarde alguns segundos e clique para tentar conectar / gerar novo QR Code novamente.
-
-### Iniciando uma conversa manualmente ("Novo atendimento")
-- Na tela de **Atendimento**, clique no botão **`+` (Novo atendimento)**, escolha ou cadastre o contato (DDD + número; o sistema normaliza números brasileiros e resolve o JID correto automaticamente) e escolha a conexão conectada.
-- Se aparecer aviso de número inválido ou conexão desconectada, confirme em **Integrações → WhatsApp Web** se o número está **Conectado** e se o telefone do contato tem DDD válido.
+### Se a conexão ficar travada em "Pendente" / "Abrindo"
+- Clique no botão **Cancelar** no próprio card da conexão para interromper a tentativa travada **sem apagar** filas, agente nem histórico, e tente conectar novamente.
 
 ---
 
 ## 3. Integrações de IA (OpenAI, Claude, Gemini e Grok)
 
-As chaves de API ficam centralizadas em **Integrações** (não precisa digitar chave em cada agente):
-
-1. **OpenAI (GPT):** Menu → **Integrações** → **Open IA** → cole sua chave `sk-...` → **Ativar** → **Salvar**.
-2. **Anthropic (Claude):** Menu → **Integrações** → **Claude** → cole sua chave `sk-ant-...` → **Ativar** → **Salvar**.
-3. **Google (Gemini):** Menu → **Integrações** → **Gemini** → cole sua chave do Google AI Studio → **Ativar** → **Salvar**.
-4. **xAI (Grok):** Menu → **Integrações** → **Grok** → cole sua chave → **Ativar** → **Salvar**.
-
-> **Dica:** Você pode manter vários provedores ativos ao mesmo tempo; cada agente escolhe qual modelo usar na aba **Integração**.
+1. Acesse **Integrações**.
+2. Escolha o provedor desejado (**Open IA**, **Claude**, **Gemini** ou **Grok**).
+3. Cole a API Key válida, marque como **Ativo** e clique em **Salvar**.
+4. Cada Agente IA escolhe individualmente qual modelo usar na sua aba **Integração**.
 
 ---
 
-## 4. Google Calendar (Sincronização, Cores por Agenda, Editar e Excluir)
+## 4. FlowBuilder (Passo a Passo completo + Todos os Blocos/Nós)
 
-### Como conectar
-1. Acesse **Calendário** no menu lateral (ou **Integrações → Google Calendário**).
-2. Clique para conectar sua conta Google e **aceite todas as permissões** (leitura e edição de eventos no Google Calendar).
-3. Ative a opção **Exibir eventos Google** no painel lateral do Calendário.
+### Pré-requisitos
+- Usuário com permissão para **Automações**.
+- Conexão WhatsApp conectada; se o fluxo transferir para setores ou aplicar tags, crie-os antes em **Filas & Chatbot** e **Tags**.
 
-### Agendas separadas por cores
-- No painel lateral do **Calendário**, aparecem todas as subagendas da sua conta Google com suas respectivas **cores** e caixas de seleção para ligar/desligar a visualização de cada agenda.
-- Quando você marca/edita um evento no CRM ou no Google Calendar e clica em **Sincronizar agora**, o sistema evita duplicidade automática entre os eventos sincronizados e preserva as cores de cada agenda.
-
-### Editar, excluir e títulos dos eventos
-- Clique sobre qualquer evento no calendário para abrir **Detalhes do Evento**.
-- É possível **Editar** (título, data, horário de início/fim e descrição) ou **Excluir** diretamente pelo CRM, refletindo no Google Calendar sem adicionar prefixos automáticos indesejados (como `Reunião:`) no título.
-
----
-
-## 5. Agentes IA — Passo a passo e explicação de todos os parâmetros
-
-Acesse **Agente IA** → **+ Criar agente** (ou clique no lápis de um agente existente).
-
-> **Capacidade ampliada de texto:** o limite combinado de **Regras Gerais + Roteiro** suporta até **120.000 caracteres (~30.000 tokens)**, permitindo scripts detalhados de vários produtos sem cortar instruções no backend.
-
-### Aba 1: Integração
-Define o "cérebro" e onde o agente atua:
-- **Nome do agente:** identificação interna (ex.: `Atendente Pajo`).
-- **Modelo:** escolhe qual IA responde (GPT, Claude, Gemini ou Grok).
-- **Responder em grupos:** quando ligado, o agente também responde em grupos (mantenha **desligado** para atendimento comercial individual).
-- **Cor do cartão:** apenas visual, para diferenciar agentes na listagem.
-
-### Aba 2: Regras Gerais + Parâmetros da barra lateral
-
-#### Campos de identidade do agente
-- **Nome / Função / Objetivo principal:** quem é o agente (ex.: *Especialista Comercial da Pajo Tecnologia*) e o que ele busca fazer (qualificar e agendar demonstração ou encaminhar para suporte).
-- **Tom / Estilo de escrita / Idioma:** formal, consultivo ou amigável; mensagens curtas para WhatsApp; português BR.
-- **Emojis nas respostas:** liga/desliga o uso de emojis nas falas da IA.
-- **Delay de Resposta (s):** tempo de espera simulando digitação antes de enviar a resposta ao cliente (ex.: `2` a `4` segundos deixam a conversa mais natural).
-
-#### Parâmetros de comportamento (barra lateral)
-- **Objetivo do roteiro:** resumo curto do foco do funil (ex.: *Apresentar sistemas da PAJO e agendar demonstração*).
-- **Tipo de atendimento:** classificação geral (comercial, suporte, misto).
-- **Fluxo obrigatório:**
-  - **Ligado:** a IA prioriza seguir a ordem das etapas do **Roteiro**.
-  - **Desligado:** a IA conversa de forma mais livre usando as **Regras Gerais**, **FAQ** e **Base**.
-- **Permitir interrupção:**
-  - **Ligado (recomendado):** se o cliente fizer uma pergunta fora de ordem (preço, dúvida técnica, suporte) no meio do roteiro, a IA responde a dúvida primeiro e depois retoma de onde parou.
-- **Tempo máx. resposta (s):** tempo máximo de espera pela resposta do provedor de IA antes de acionar fallback.
-- **Máx. tentativas:** quantas vezes tenta reprocessar caso haja bloqueio ou erro de formato.
-- **Fallback inteligente:** se uma camada falhar (ou retornar vazio), aciona automaticamente outra camada de resposta para não deixar o cliente sem resposta.
-- **IA pode improvisar:**
-  - **Ligado:** permite adaptar o texto ao contexto do cliente mantendo as regras.
-  - **Desligado:** força maior fidelidade literal aos blocos do Roteiro.
-- **IA pode transferir humano:** autoriza a IA a encaminhar o atendimento quando o cliente pedir atendente ou quando não houver base segura para responder.
-- **FAQ ativo / Base ativa:** liga ou desliga a leitura das abas **FAQ** e **Base de conhecimento**.
-
-### Aba 3: Roteiro (Como escrever corretamente)
-Clique no ícone **`?`** ou aperte **`F1`** dentro da aba Roteiro para abrir o guia rápido. Regras principais:
-
-1. **Separar etapas:** comece cada etapa com `---` em uma linha sozinha ou `# ETAPA 1 — Título`.
-2. **Quebras de bolha no WhatsApp:**
-   - Quebra de linha simples (`Enter` 1x) = continua na **mesma bolha**.
-   - Linha em branco (`Enter` 2x) = envia em uma **nova bolha**.
-   - Linha só com `-` = parágrafo com espaço na **mesma bolha**.
-3. **Exemplos de resposta e ramos:**
-   - Use `EXEMPLO DE RESPOSTA DO LEAD:` apenas como referência de formato (o cliente não precisa digitar igual).
-   - Use `RESPOSTA:` logo abaixo para indicar o que fazer quando o cliente responder naquele sentido.
-4. **Regra de ouro (Pergunta → Resposta → Próximo passo):**
-   - Nunca coloque na mesma mensagem uma pergunta e a confirmação/ação que depende da resposta dela.
-   - Comandos de ação (`/consultaragenda`, `/agendamento`, `/transferirchamado`) vão em **linha isolada** na etapa ou logo após o bloco `RESPOSTA:` correspondente.
-5. **Contexto do roteiro (painel lateral direito):**
-   - Explica para a IA **quando** seguir as etapas comerciais e **quando não** disparar a etapa 1 (por exemplo: *"Se o cliente pedir suporte ou fizer pergunta direta, responda primeiro antes de iniciar o roteiro comercial"*).
-
-### Aba 4: Ações (Ações Inteligentes)
-> **Importante:** Para criar/editar ações, o agente precisa já ter sido **salvo pelo menos uma vez**.
-
-Cada ação tem:
-- **Interruptor (Ativa/Inativa):** precisa estar **ligado** para a IA enxergar e executar a ação.
-- **Botão Configurar → Aba Configuração:**
-  - **Responsável:** usuário padrão do CRM atribuído ao agendamento/lead/transferência.
-  - **Duração da reunião:** `30 minutos`, `45 minutos`, `1 hora`, `1h 30min` ou `2 horas` (define o tamanho do bloco reservado ao checar conflitos e ao gravar no Google Calendar).
-  - **Início do expediente / Fim do expediente:** janela de horários considerados livres ao consultar a agenda (ex.: `08:00` ou `09:00` até `17:00`).
-  - **Fila / Atendente / Mensagem:** na ação de transferência, define para qual fila e mensagem o cliente vai.
-- **Botão Configurar → Aba Gatilhos:** frases de exemplo do que o **cliente diz** e do que o **agente diz** que ajudam a disparar ou autorizar a ação.
-
-### Abas 5, 6 e 7: Inventário, FAQ e Base de Conhecimento
-- **Inventário:** lista de produtos/serviços do catálogo, preços, estoque e modo de resposta comercial.
-- **FAQ:** pares de **Pergunta** e **Resposta** curtos e diretos (ideal para dúvidas rápidas como endereço, horário humano, o que cada sistema faz).
-- **Base de Conhecimento:** textos longos, URLs de sites e arquivos anexados para consulta profunda da IA.
+### Passo a passo para montar um fluxo
+1. Acesse **Automações → Flow Builder → + (Novo fluxo)**, informe o nome e abra o editor.
+2. **Bloco Início (Básicos):** todo fluxo parte do nó **Início**. Ligue a saída dele no primeiro bloco do fluxo.
+3. **Blocos de Conteúdo (Conteúdo):**
+   - **Conteúdo:** envia sequência combinada de texto, imagem, áudio e vídeo.
+   - **Texto:** envia mensagem de texto simples.
+4. **Blocos de Interação (Interação):**
+   - **Menu:** cria opções numeradas; cada opção gera uma saída própria no card para ligar a um caminho diferente.
+   - **Input:** faz uma pergunta e salva a resposta do cliente em variável (ex.: `{{nome}}`, `{{cpf}}`).
+   - **Intervalo:** pausa a execução por X segundos antes do próximo passo.
+5. **Blocos de Lógica (Lógica):**
+   - **Randomizador:** divide o fluxo por porcentagem entre caminhos alternativos.
+6. **Blocos de Sistema (Sistema):**
+   - **Filas:** envia o ticket para uma fila de atendimento.
+   - **Tags / Remover Tag:** adiciona ou remove etiquetas do contato automaticamente.
+   - **Trocar Flow:** direciona a conversa para outro fluxo do FlowBuilder.
+   - **Atendente:** transfere para atendimento humano e encerra o fluxo automático naquele ponto.
+7. **Blocos de Integrações (Integrações):**
+   - **Variável:** define variáveis globais no fluxo.
+   - **HTTP Request:** faz requisições GET/POST para APIs externas e salva campos da resposta em variáveis.
+   - **Gemini / OpenAI:** aciona blocos de IA dentro do fluxo.
+8. **Ligar e Salvar:** arraste da bolinha de saída de um bloco até a entrada do próximo e clique em **Salvar** no topo.
+9. **Vincular para funcionar:** acesse **Automações → Campanhas de Fluxo**, **Automações → Fluxos Padrão** ou **Conexão** para definir quando esse fluxo inicia.
 
 ---
 
-## 6. Como fazer a IA consultar o Google Calendar e agendar automaticamente
+## 5. Ativar Fluxos no WhatsApp (Campanhas de Fluxo e Fluxos Padrão)
 
-Para o agente IA **checar disponibilidade no calendário** e **gravar o evento no Google Calendar conectado**, faça exatamente isto:
-
-### Passo 1 — Conferir Google Calendar conectado
-1. Vá em **Calendário** e confirme que sua conta Google está **Ativa**.
-2. Caso tenha conectado há muito tempo e nunca tenha gravado eventos, desconecte e reconecte aceitando todas as permissões de **agenda e eventos**.
-3. **Observação importante:** na **consulta** de horários livres, o sistema lê **todas** as subagendas visíveis da conta Google conectada + agendamentos do CRM. Na **gravação**, o sistema cria o evento automaticamente na agenda **principal (`primary`)** da conta Google conectada.
-
-### Passo 2 — Habilitar as 2 ações obrigatórias na aba **Ações** do agente
-Dentro do editor do agente → aba **Ações**, adicione e deixe **ATIVAS** estas duas ações:
-
-1. **Consultar agenda** (slug `consultaragenda` ou `verificarAgenda`)
-   - **Duração da reunião:** ex.: `30 minutos` ou `1 hora`
-   - **Início do expediente:** `08:00` (ou `09:00`)
-   - **Fim do expediente:** `17:00`
-2. **Agendamento** (slug `agendamento`)
-   - **Responsável:** selecione o atendente/consultor responsável
-   - **Duração da reunião:** use a **mesma duração** configurada em *Consultar agenda*
-   - **Início do expediente:** `08:00` (ou `09:00`)
-   - **Fim do expediente:** `17:00`
-
-### Passo 3 — Colocar regra de horário comercial nas **Regras Gerais**
-Como o seletor de expediente usa horas inteiras e não bloqueia fins de semana sozinho, inclua nas **Regras Gerais**:
-
-```text
-AGENDAMENTO DE DEMONSTRAÇÕES:
-- As demonstrações acontecem somente de segunda a sexta-feira, das 08h30 às 17h00.
-- Antes de confirmar qualquer horário, sempre consulte a disponibilidade real usando a ação de consultar agenda.
-- Nunca ofereça sábados, domingos ou horários fora de 08h30 às 17h00.
-- Só execute o agendamento depois de saber qual sistema o cliente deseja conhecer e depois que o cliente escolher um dia e horário específico disponível.
-```
-
-### Passo 4 — Colocar as etapas corretas no **Roteiro**
-Use uma etapa para **consultar** (quando o cliente fala o dia ou turno) e uma etapa/confirmação para **gravar** (quando o cliente confirma dia + horário):
-
-```text
----
-# ETAPA — CONSULTAR AGENDA PARA DEMONSTRAÇÃO
-Perfeito! Podemos agendar uma demonstração do sistema com nossa equipe. 😊
-Qual dia e turno (ou horário) você prefere? Nosso atendimento é de segunda a sexta-feira, das 08h30 às 17h.
-
-EXEMPLO DE RESPOSTA DO LEAD: Quero ver amanhã à tarde / Tem horário sexta de manhã? / Verifica a agenda para dia 23
-RESPOSTA: Vou verificar os horários disponíveis na nossa agenda para esse período.
-/consultaragenda
-
----
-# ETAPA — GRAVAR AGENDAMENTO NO CALENDÁRIO
-Caso o cliente confirme um dia e horário específico disponível:
-
-EXEMPLO DE RESPOSTA DO LEAD: Pode marcar quinta às 14h / Fechado para sexta às 10h
-RESPOSTA: Perfeito! Vou registrar sua demonstração na nossa agenda agora mesmo.
-/agendamento
-```
-
-### Passo 5 — Como testar corretamente
-- Teste enviando mensagens reais **de outro número de WhatsApp** para o número conectado no CRM (não use o próprio WhatsApp conectado para mandar mensagem para si mesmo, pois mensagens `fromMe` são ignoradas pela IA).
-- Sempre que testar um fluxo novo ou após editar ações/roteiro, **finalize o ticket antigo** (ou exclua na aba **Resolvidos**) para iniciar um ticket limpo sem histórico/estado antigo.
+1. **Por palavra-chave (Campanhas de Fluxo):**
+   - Vá em **Automações → Campanhas de Fluxo → + Nova campanha de fluxo**.
+   - Selecione a **Conexão**, o **Fluxo**, cadastre as **frases/palavras-chave** de disparo e deixe **Ativa**.
+2. **Padrão de entrada / fallback (Fluxos Padrão):**
+   - Vá em **Automações → Fluxos Padrão** e defina o fluxo de boas-vindas e o fluxo padrão quando não casar com palavra-chave.
+3. **Atenção:** se a conexão tiver um **Agente IA** vinculado diretamente nela, o Agente IA tem prioridade sobre fluxos genéricos.
 
 ---
 
-## 7. Diferença entre Agendar Reunião/Demonstração vs Reserva de Produto
+## 6. Agente IA — Passo a passo e todos os parâmetros explicados
 
-Para não confundir na hora de configurar as ações:
+> **Capacidade ampliada:** **Regras Gerais + Roteiro** aceitam até **120.000 caracteres (~30.000 tokens)**.
 
-| Necessidade | O que habilitar | O que faz na prática |
-|---|---|---|
-| **Ver horários livres/ocupados na agenda** | **Consultar agenda** (`consultar_agenda`) | Lê **CRM + Google Calendar** em tempo real e responde quais horários estão disponíveis (ou ocupados). Não cria evento. |
-| **Agendar demonstração, reunião, visita ou consulta** | **Agendamento** (`agendamento`) | Valida conflito no CRM + Google Calendar, cria o agendamento no CRM e **grava automaticamente no Google Calendar (`primary`)**. |
-| **Vender ou reservar produto do catálogo (preço, estoque, link)** | Aba **Inventário** + ações **Consultar produtos / Passar preço / Consultar estoque / Registrar intenção de compra** | Consulta o catálogo de produtos cadastrado no CRM, informa preço/estoque e registra interesse comercial sem misturar com agenda de reuniões. |
-| **Apenas anotar tarefa interna para equipe** | **Criar atividade** (`criarAtividade`) | Cria uma atividade/tarefa interna no CRM sem agendar evento de cliente no Google Calendar. |
-| **Passar para um humano** | **Transferir chamado** (`transferirChamado`) | Move o ticket para a fila/atendente configurado e **desliga a IA** naquele ticket até que ele seja encerrado. |
-
----
-
-## 8. Atendimentos (Tickets): Novo Atendimento, Transferência e Excluir Resolvidos do Banco
-
-### Abas da tela de Atendimentos
-- **Atendimento:** tickets abertos em conversa (com atendente humano ou em andamento com Agente IA).
-- **Aguardando:** tickets pendentes esperando atendimento/fila.
-- **Grupos:** conversas de grupo (quando permitido).
-- **Resolvidos:** tickets encerrados/finalizados.
-
-### Por que o agente IA para de responder em um ticket específico?
-A IA para de responder **intencionalmente** naquele ticket quando:
-1. Um usuário clicou em **Aceitar** no ticket ou assumiu o atendimento manualmente.
-2. A IA executou **Transferir chamado** (`/transferirchamado`) naquele ticket.
-3. O contato está com **Desativar bot** ligado no cadastro.
-4. Você enviou mensagem usando o **próprio número conectado** (`fromMe`).
-
-Para a IA voltar a atender esse contato do zero, basta **finalizar o ticket** (e enviar nova mensagem de outro número).
-
-### Como excluir tickets da aba Resolvidos do banco de dados
-1. Acesse **Atendimento** → clique na aba **Resolvidos**.
-2. **Para excluir 1 ticket:** passe o mouse no card do ticket resolvido e clique no **ícone de lixeira** (*Excluir ticket do banco*) → confirme em **Excluir do banco**.
-3. **Para limpar todos os resolvidos visíveis (ou filtrados):** na barra superior da aba **Resolvidos**, clique em **Excluir todos** (ícone de lixeira) → confirme em **OK**. Todos os tickets resolvidos da visão atual são removidos permanentemente do banco.
+### Passo a passo
+1. Vá em **Agente IA → + Criar agente** (ou clique em editar).
+2. **Aba Integração:** defina **Nome**, **Modelo** (GPT, Claude, Gemini ou Grok) e **Responder em grupos** (deixe desligado para atendimento individual).
+3. **Aba Regras Gerais:** preencha **Nome**, **Função**, **Objetivo principal**, **Tom**, **Idioma**, **Estilo de escrita**, **Emojis** e **Delay de Resposta** (`2` a `4s`).
+4. **Parâmetros da barra lateral (Regras Gerais):**
+   - **Fluxo obrigatório:** ligado segue etapas do Roteiro; desligado conversa livremente.
+   - **Permitir interrupção:** ligado responde dúvidas fora de ordem (preço, suporte) e depois retoma o roteiro.
+   - **Tempo máx. resposta / Máx. tentativas / Fallback inteligente:** evita silêncio caso um modelo falhe ou demore.
+   - **IA pode improvisar:** ligado adapta texto ao contexto; desligado prioriza texto literal do roteiro.
+   - **IA pode transferir humano:** autoriza encaminhamento automático quando pedido ou sem base segura.
+   - **FAQ ativo / Base ativa:** habilita consulta às abas **FAQ** e **Base de Conhecimento**.
+5. **Salve o agente 1x** para habilitar a aba **Ações**.
+6. **Aba Roteiro:** separe etapas com `---` ou `# ETAPA 1`; linha em branco cria nova bolha; comandos (`/consultaragenda`, `/agendamento`, `/transferirchamado`) vão em linha isolada após `RESPOSTA:`. Preencha **Contexto do roteiro** na lateral.
+7. **Aba Ações:** adicione e ligue (**switch azul**) as ações desejadas e preencha **Responsável**, **Fila**, **Duração da reunião** e **Início/Fim do expediente**.
+8. **Abas Inventário / FAQ / Base de Conhecimento:** alimente catálogo, perguntas rápidas e textos/arquivos da empresa.
+9. **Salve** e vincule o agente na **Conexão WhatsApp** em **Integrações → WhatsApp Web**.
 
 ---
 
-## 9. Perguntas Frequentes e Solução de Problemas
+## 7. Google Calendar (Cores por agenda, Editar, Excluir e Sincronização)
 
-- **O agente não respondeu ao mandar mensagem de teste:**
-  1. Confira se o ticket antigo não foi assumido por um atendente ou transferido pela IA — finalize o ticket e teste novamente.
-  2. Confira se você não mandou a mensagem usando o próprio WhatsApp conectado.
-  3. Confira em **Integrações → WhatsApp Web** se a conexão está **Conectado** e vinculada ao agente correto.
-  4. Confira em **Integrações** se a chave da IA (OpenAI / Claude / Gemini / Grok) está **Ativa** e com saldo.
-- **O agente respondeu normal, mas não consultou o Google Calendar:**
-  1. Confira na aba **Ações** do agente se **Consultar agenda** e **Agendamento** estão **adicionadas e ligadas (switch ativo)**.
-  2. Confira se a página **Calendário** mostra a conta Google como **Ativa**.
-  3. Clique em **Salvar** no agente após alterar ações ou roteiro e abra um ticket novo (finalize o anterior).
-- **Conexão WhatsApp travada em "Pendente":**
-  - Clique em **Cancelar** no card da conexão e conecte novamente sem precisar apagar o cadastro.
+1. Acesse **Calendário** no menu lateral.
+2. Conecte sua conta Google aceitando **todas** as permissões (leitura + gravação).
+3. Ligue **Exibir eventos Google** no painel lateral para ver cada subagenda separada por sua **cor** original.
+4. Clique em qualquer evento para abrir **Detalhes do Evento**, **Editar** título/horário/descrição ou **Excluir** (sem prefixo automático `Reunião:`).
+5. Clique em **Sincronizar agora** quando quiser puxar atualizações externas sem duplicar eventos.
+
+---
+
+## 8. Fazer a IA consultar a agenda e gravar no Google Calendar
+
+1. Garanta que o **Calendário** está conectado e **Ativo**.
+2. No Agente IA → aba **Ações**, adicione e deixe **ATIVAS**:
+   - **Consultar agenda** (`consultaragenda`): lê todas as subagendas visíveis do Google + CRM.
+   - **Agendamento** (`agendamento`): verifica conflito e grava o evento no CRM e na agenda principal (`primary`) do Google.
+3. Configure nas duas ações o mesmo **Responsável**, a mesma **Duração da reunião** (`30min`–`2h`), **Início do expediente** (ex.: `08:00`) e **Fim do expediente** (ex.: `17:00`).
+4. Nas **Regras Gerais**, escreva os dias e horários permitidos (ex.: *segunda a sexta-feira, das 08h30 às 17h00*).
+5. No **Roteiro**, coloque `/consultaragenda` na etapa que pede dia/turno e `/agendamento` na etapa de confirmação de dia + horário.
+
+---
+
+## 9. Diferença entre Consultar Agenda, Agendamento, Reserva de Produto e Atividade
+
+- **Consultar agenda:** só lê horários livres/ocupados no CRM + Google Calendar.
+- **Agendamento:** grava reunião/demonstração/visita no CRM + Google Calendar.
+- **Reserva / Venda de Produto:** usa aba **Inventário** + ações **Consultar produtos / Passar preço / Consultar estoque / Registrar intenção de compra**.
+- **Criar atividade:** cria tarefa interna em **Atividades** (não marca cliente no Google Calendar).
+- **Transferir chamado:** move o ticket para fila/atendente humano e desliga a IA naquele ticket.
+
+---
+
+## 10. Filas & Chatbot
+
+1. Acesse **Atendimento → Filas & Chatbot → + Adicionar fila**.
+2. Defina **Nome**, **Cor**, **Horários** e mensagens da fila.
+3. Vincule os atendentes que terão acesso à fila em **Usuários**.
+4. Associe a fila na **Conexão** ou nas ações de transferência do Agente IA / FlowBuilder.
+
+---
+
+## 11. Atendimentos, Respostas Rápidas e Excluir da aba Resolvidos
+
+1. Acesse **Atendimento → Painel** (abas **Atendimento**, **Aguardando**, **Grupos**, **Resolvidos**).
+2. Use **`+`** na barra de busca para iniciar novo atendimento escolhendo contato e conexão.
+3. Digite **`/`** no campo de texto para inserir atalhos de **Atendimento → Respostas Rápidas**.
+4. Na aba **Resolvidos**, você pode apagar **1 ticket** do banco pela lixeira do card ou usar **Excluir todos** na barra superior para limpar tickets resolvidos em massa.
+
+---
+
+## 12. Campanhas em Massa e Listas de Contatos
+
+1. **Campanhas → Listas de Contatos:** crie uma lista e importe seu CSV/planilha (ou adicione contatos).
+2. **Campanhas → Configurações:** ajuste intervalos entre disparos e pausas de segurança.
+3. **Campanhas → Campanhas → + Nova campanha:** selecione lista, conexão, data/hora e mensagens em variações (ou template Meta em **Templates Meta** na API Oficial).
+
+---
+
+## 13. Contatos, Tags, Kanban, Leads e Vendas, Atividades e Projetos
+
+- **Tags:** crie etiquetas em **Atendimento → Tags** para organizar contatos e alimentar colunas em **Kanban**.
+- **Leads e Vendas:** acompanhe oportunidades comerciais criadas manualmente ou pela ação **Criar Lead** da IA.
+- **Atividades e Projetos:** controle tarefas internas e implantações de clientes.
+- **Contatos:** gerencie dados, carteiras e importação em massa.
+
+---
+
+## 14. Usuários, Horários de Funcionamento, Configurações e API & MCP
+
+- **Usuários:** cadastre atendentes, perfis (Admin/Usuário) e vincule filas/conexões.
+- **Configurações:** ajuste expediente da empresa, NPS, LGPD e carteira de clientes.
+- **API & MCP (`Mais → API & MCP`):** gere API Keys com escopos para integrar n8n, Zapier, ERPs e clientes MCP.
+
+---
+
+## 15. Solução de Problemas
+
+- **Agente IA não respondeu:** finalize o ticket antigo e teste de outro WhatsApp; confirme conexão **Conectado** com agente vinculado e chave de IA **Ativa** com saldo.
+- **Não consultou/gravou no Google Calendar:** confirme **Consultar agenda** e **Agendamento** ativas na aba **Ações**, Calendário ativo e agente salvo antes do teste.
+- **FlowBuilder não disparou:** confira seta saindo de **Início**, fluxo salvo e vínculo em **Campanhas de Fluxo**, **Fluxos Padrão** ou **Conexão** (sem Agente IA na frente).
+- **Conexão em Pendente:** clique em **Cancelar** no card e conecte novamente.

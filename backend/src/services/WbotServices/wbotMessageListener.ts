@@ -70,6 +70,7 @@ import QueueIntegrations from "../../models/QueueIntegrations";
 import ShowFileService from "../FileServices/ShowService";
 
 import OpenAI from "openai";
+import { createOpenAiAgentResponse } from "../OpenAI/OpenAiResponsesService";
 import ffmpeg from "fluent-ffmpeg";
 import typebotListener from "../TypebotServices/typebotListener";
 import Tag from "../../models/Tag";
@@ -4435,13 +4436,18 @@ const handleOpenAi = async (
           if (!reply && orchestrated.geminiImages?.length) {
             markConnectionAgentReplySent(ticket);
           }
-          await markAgentProcessingFinished({
-            ticket,
-            promptId: prompt.id,
-            wid: msg?.key?.id || null,
-            ok: true
-          });
-          return connectionAgentReplySent(ticket);
+          if (connectionAgentReplySent(ticket) || isTicketTransferredToHuman(ticket)) {
+            await markAgentProcessingFinished({
+              ticket,
+              promptId: prompt.id,
+              wid: msg?.key?.id || null,
+              ok: true
+            });
+            return connectionAgentReplySent(ticket);
+          }
+          logger.warn(
+            `[AGENT-ORCH] resposta do orquestrador não entregou bolha ao WhatsApp ticket=${ticket.id}; seguindo para fallback`
+          );
         }
         logger.warn(
           `[AGENT-ORCH] orquestrador sem reply ticket=${ticket.id} provider=${(prompt as any).__llmProvider || "openai"}; tentando fallback direto`
@@ -4955,20 +4961,25 @@ ${WHATSAPP_AGENT_AGGREGATED_DOCUMENT_BRIDGE}
     messagesOpenAi.push({ role: "user", content: bodyMessage });
 
     const modelToUse = prompt.model || OPENAI_DEFAULT_CHAT_MODEL;
-    const payload: any = {
-      model: modelToUse,
-      messages: messagesOpenAi,
-      max_tokens: prompt.maxTokens,
-      temperature: prompt.temperature
-    };
-    payload.top_p = 1;
-    payload.presence_penalty = 0;
-    payload.frequency_penalty = 0;
-    payload.stop = ["###", "FIM"];
     logAiCallDebug("wbotMessageListener.ts:handleOpenAi:textChat", ticket, promptSystem);
-    const chat = await openai.chat.completions.create(payload);
-
-    let response = (chat?.choices?.[0]?.message?.content || "").trim();
+    let response = "";
+    try {
+      const legacyResp = await createOpenAiAgentResponse({
+        client: openai,
+        models: [modelToUse, OPENAI_DEFAULT_CHAT_MODEL, "gpt-4.1", "gpt-4o-mini"],
+        messages: messagesOpenAi,
+        maxTokens: Math.max(400, Number(prompt.maxTokens || 1500)),
+        timeoutMs: Number(process.env.AGENT_LLM_FIRST_TIMEOUT_MS || 22000),
+        temperature: typeof prompt.temperature === "number" ? prompt.temperature : 0.4,
+        preferResponses: true
+      });
+      response = String(legacyResp?.content || "").trim();
+    } catch (legacyErr: any) {
+      logger.warn(
+        `[AI SERVICE] Fallback OpenAI legado falhou ticket ${ticket.id} model=${modelToUse}: ${legacyErr?.message || legacyErr}`
+      );
+      response = "";
+    }
     const raw = response.trim();
     const onlyPunctuation = raw.length > 0 && /^[\.\!\?\-\_\(\)\[\]\{\}"'`~…·•]+$/.test(raw);
     const hasAlphaNum = /[A-Za-zÀ-ÖØ-öø-ÿ0-9]/.test(raw);
@@ -5266,19 +5277,25 @@ ${WHATSAPP_AGENT_AGGREGATED_DOCUMENT_BRIDGE}
     }
     messagesOpenAi.push({ role: "user", content: transcribedText || transcription.text });
     const modelToUse2 = prompt.model || OPENAI_DEFAULT_CHAT_MODEL;
-    const payload2: any = {
-      model: modelToUse2,
-      messages: messagesOpenAi,
-      max_tokens: prompt.maxTokens,
-      temperature: prompt.temperature
-    };
-    payload2.top_p = 1;
-    payload2.presence_penalty = 0;
-    payload2.frequency_penalty = 0;
-    payload2.stop = ["###", "FIM"];
     logAiCallDebug("wbotMessageListener.ts:handleOpenAi:audioTranscriptChat", ticket, promptSystem);
-    const chat = await openai.chat.completions.create(payload2);
-    let response = (chat?.choices?.[0]?.message?.content || "").trim();
+    let response = "";
+    try {
+      const legacyResp2 = await createOpenAiAgentResponse({
+        client: openai,
+        models: [modelToUse2, OPENAI_DEFAULT_CHAT_MODEL, "gpt-4.1", "gpt-4o-mini"],
+        messages: messagesOpenAi,
+        maxTokens: Math.max(400, Number(prompt.maxTokens || 1500)),
+        timeoutMs: Number(process.env.AGENT_LLM_FIRST_TIMEOUT_MS || 22000),
+        temperature: typeof prompt.temperature === "number" ? prompt.temperature : 0.4,
+        preferResponses: true
+      });
+      response = String(legacyResp2?.content || "").trim();
+    } catch (legacyErr2: any) {
+      logger.warn(
+        `[AI SERVICE] Fallback OpenAI (áudio) falhou ticket ${ticket.id} model=${modelToUse2}: ${legacyErr2?.message || legacyErr2}`
+      );
+      response = "";
+    }
     const raw2 = response.trim();
     const onlyPunc2 = raw2.length > 0 && /^[\.\!\?\-\_\(\)\[\]\{\}"'`~…·•]+$/.test(raw2);
     const hasAlpha2 = /[A-Za-zÀ-ÖØ-öø-ÿ0-9]/.test(raw2);

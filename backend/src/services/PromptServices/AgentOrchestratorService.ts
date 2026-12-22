@@ -104,6 +104,8 @@ function preferGroundedAgendaReply(
 }
 import {
   assistantTextImpliesSchedulingOffer,
+  extractConfirmedOfferDateTimeFromAssistant,
+  userConfirmsOfferedSchedule,
   userProvidesScheduleDateTime,
   userRequestsScheduling
 } from "../../helpers/assistantScheduleIntent";
@@ -495,6 +497,22 @@ function recentTurnsFromMessages(messages: Message[]): Array<{ fromMe: boolean; 
 function lastAssistantText(messages: Message[]): string {
   const found = [...(messages || [])].reverse().find((m: any) => !!m.fromMe && String(m.body || "").trim());
   return String((found as any)?.body || "").trim();
+}
+
+function findRecentOfferedScheduleDateTime(messages: Message[]): {
+  matched: boolean;
+  date: Date | null;
+} {
+  const assistantBodies = [...(messages || [])]
+    .reverse()
+    .filter((m: any) => !!m.fromMe && String(m.body || "").trim())
+    .slice(0, 3)
+    .map((m: any) => String(m.body || "").trim());
+  for (const body of assistantBodies) {
+    const parsed = extractConfirmedOfferDateTimeFromAssistant(body);
+    if (parsed.matched && parsed.date) return parsed;
+  }
+  return { matched: false, date: null };
 }
 
 function extractQuestionSentences(text: string): string[] {
@@ -2037,16 +2055,13 @@ export async function runAgentOrchestrator(
     if (isScheduleAction) {
       const userDate = userProvidesScheduleDateTime(params.userText);
       const lastAsstDate = !userDate.matched
-        ? userProvidesScheduleDateTime(lastAssistantText(recentMessages))
+        ? findRecentOfferedScheduleDateTime(recentMessages)
         : { matched: false, date: null };
       const agentOffer = assistantTextImpliesSchedulingOffer(decision.reply || "");
       const userAsked = userRequestsScheduling(params.userText);
       const userConfirmedPriorOffer =
-        lastAsstDate.matched &&
-        lastAsstDate.date &&
-        /^(sim|ok|pode|pode\s+ser|claro|confirmo|fechado|combinado|beleza|perfeito)\b/i.test(
-          String(params.userText || "").trim()
-        );
+        Boolean(lastAsstDate.matched && lastAsstDate.date) &&
+        userConfirmsOfferedSchedule(params.userText);
       if (userDate.matched && userDate.date) {
         actionVariables = {
           ...actionVariables,
@@ -2055,12 +2070,17 @@ export async function runAgentOrchestrator(
           lastUserMessage: params.userText,
           scheduleAuthorized: true
         };
-      } else if (actionVariables.date || userConfirmedPriorOffer) {
+      } else if (userConfirmedPriorOffer && lastAsstDate.date) {
         actionVariables = {
           ...actionVariables,
-          ...(actionVariables.date
-            ? {}
-            : { date: lastAsstDate.date }),
+          date: lastAsstDate.date,
+          customerReply: params.userText,
+          lastUserMessage: params.userText,
+          scheduleAuthorized: true
+        };
+      } else if (actionVariables.date) {
+        actionVariables = {
+          ...actionVariables,
           customerReply: params.userText,
           lastUserMessage: params.userText,
           scheduleAuthorized: true

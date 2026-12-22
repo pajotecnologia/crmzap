@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useHistory } from "react-router-dom";
 import {
   Dialog,
   DialogTitle,
@@ -12,6 +13,7 @@ import {
 } from "@material-ui/core";
 import { makeStyles } from "@material-ui/core/styles";
 import {
+  BookOpen,
   HelpCircle,
   Sparkles,
   PlusCircle,
@@ -321,6 +323,7 @@ export function ChangelogSpotlightBanner({ onOpen, onDismiss }) {
 
 const ChangelogDialog = ({ open, onClose }) => {
   const classes = useStyles();
+  const history = useHistory();
   const [filterType, setFilterType] = useState("all");
 
   const filteredReleases = useMemo(() => {
@@ -435,7 +438,18 @@ const ChangelogDialog = ({ open, onClose }) => {
         })}
       </DialogContent>
 
-      <DialogActions style={{ padding: "10px 20px" }}>
+      <DialogActions style={{ padding: "10px 20px", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+        <Button
+          onClick={() => {
+            onClose();
+            history.push("/helps");
+          }}
+          color="primary"
+          variant="outlined"
+          startIcon={<BookOpen size={16} />}
+        >
+          Abrir Manual Completo
+        </Button>
         <Button onClick={onClose} color="primary" variant="contained" disableElevation>
           Entendi
         </Button>

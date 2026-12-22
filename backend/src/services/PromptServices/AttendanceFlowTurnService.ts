@@ -1128,7 +1128,7 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
       .some((ln) => matchScriptMediaSlugFromLine(ln) != null);
     const hasAttachments = parseAttachments(step.attachments).length > 0;
     let scriptMeta: {
-      executedCommands: Array<{ kind: "action" | "media"; slug: string }>;
+      executedCommands: Array<{ kind: "action" | "media"; slug: string; success?: boolean }>;
       deferredActions: Array<{ slug: string; actionId: number; kind?: string }>;
     } = {
       executedCommands: [],
@@ -1177,7 +1177,9 @@ async function tryHandlePromptAttendanceFlowTurnLegacy(params: {
     const executedActionsCount = (scriptMeta.executedCommands || []).filter(
       (c) =>
         c.kind === "action" &&
-        !isSilentCustomerSmartActionSlug(String(c.slug || "").replace(/-/g, ""))
+        c.success !== false &&
+        !isSilentCustomerSmartActionSlug(String(c.slug || "").replace(/-/g, "")) &&
+        /transfer|atender/i.test(String(c.slug || ""))
     ).length;
     const executedMediaCount = (scriptMeta.executedCommands || []).filter((c) => c.kind === "media").length;
     if (executedActionsCount > 0) bumpRuntimeCounter(ticket, FLOW_ACTION_COUNTER_KEY, executedActionsCount);

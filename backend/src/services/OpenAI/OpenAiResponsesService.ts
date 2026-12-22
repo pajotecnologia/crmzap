@@ -101,20 +101,48 @@ async function createWithResponses(params: OpenAiAgentRequest, model: string): P
   return { model, raw, api: "responses", content: extractResponsesText(raw) };
 }
 
+function isOpenAiReasoningOrGpt5Model(model: string): boolean {
+  return /^(?:gpt-5|o1|o3|o4)\b/i.test(String(model || "").trim());
+}
+
 async function createWithChatCompletions(params: OpenAiAgentRequest, model: string): Promise<OpenAiAgentResponse> {
+  const usesMaxCompletionTokens = isOpenAiReasoningOrGpt5Model(model);
   const payload: Record<string, unknown> = {
     model,
     messages: params.messages,
-    temperature: typeof params.temperature === "number" ? params.temperature : 0.2,
-    max_tokens: params.maxTokens
+    ...(usesMaxCompletionTokens
+      ? { max_completion_tokens: params.maxTokens }
+      : { max_tokens: params.maxTokens })
   };
+  if (typeof params.temperature === "number" && !usesMaxCompletionTokens) {
+    payload.temperature = params.temperature;
+  } else if (!usesMaxCompletionTokens) {
+    payload.temperature = 0.2;
+  }
   if (params.responseFormat) payload.response_format = params.responseFormat;
-  const raw = await withTimeout(
-    params.client.chat.completions.create(payload),
-    params.timeoutMs,
-    "openai_chat_completions"
-  );
-  return { model, raw, api: "chat_completions", content: extractChatText(raw) };
+  try {
+    const raw = await withTimeout(
+      params.client.chat.completions.create(payload),
+      params.timeoutMs,
+      "openai_chat_completions"
+    );
+    return { model, raw, api: "chat_completions", content: extractChatText(raw) };
+  } catch (error: any) {
+    const msg = String(error?.message || error?.response?.data?.error?.message || "").toLowerCase();
+    if (msg.includes("max_tokens") && payload.max_tokens != null) {
+      const retryPayload = { ...payload };
+      delete retryPayload.max_tokens;
+      retryPayload.max_completion_tokens = params.maxTokens;
+      delete retryPayload.temperature;
+      const raw = await withTimeout(
+        params.client.chat.completions.create(retryPayload),
+        params.timeoutMs,
+        "openai_chat_completions"
+      );
+      return { model, raw, api: "chat_completions", content: extractChatText(raw) };
+    }
+    throw error;
+  }
 }
 
 export async function createOpenAiAgentResponse(params: OpenAiAgentRequest): Promise<OpenAiAgentResponse> {
