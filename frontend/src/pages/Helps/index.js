@@ -1,25 +1,43 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { makeStyles, Paper, Typography, Modal, IconButton } from "@material-ui/core";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { makeStyles, Paper, Typography, Modal, TextField, InputAdornment, Box } from "@material-ui/core";
+import SearchRounded from "@material-ui/icons/SearchRounded";
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
 import Title from "../../components/Title";
+import HelpDocContent from "../../components/SystemHelpDocs/HelpDocContent";
+import { SYSTEM_MANUAL_INTRO, SYSTEM_MANUAL_SECTIONS } from "./systemManualSections";
 import { i18n } from "../../translate/i18n";
 import useHelps from "../../hooks/useHelps";
 
 const useStyles = makeStyles(theme => ({
   mainPaperContainer: {
     overflowY: 'auto',
-    maxHeight: 'calc(100vh - 200px)',
+    maxHeight: 'calc(100vh - 140px)',
+    padding: theme.spacing(2),
+    display: 'flex',
+    flexDirection: 'column',
+    gap: theme.spacing(2.5),
+  },
+  manualCard: {
+    padding: theme.spacing(2.5),
+    borderRadius: 12,
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}`,
+  },
+  manualHeaderRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing(1.5),
+    marginBottom: theme.spacing(2),
   },
   mainPaper: {
     width: '100%',
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
     gap: theme.spacing(3),
-    padding: theme.spacing(2),
-    marginBottom: theme.spacing(3),
-    backgroundColor: theme.palette.listScrollArea,
+    backgroundColor: 'transparent',
   },
   helpPaper: {
     position: 'relative',
@@ -76,8 +94,20 @@ const useStyles = makeStyles(theme => ({
 const Helps = () => {
   const classes = useStyles();
   const [records, setRecords] = useState([]);
+  const [search, setSearch] = useState("");
   const { list } = useHelps();
   const [selectedVideo, setSelectedVideo] = useState(null);
+
+  const filteredSections = useMemo(() => {
+    const q = String(search || "").trim().toLowerCase();
+    if (!q) return SYSTEM_MANUAL_SECTIONS;
+    return SYSTEM_MANUAL_SECTIONS.filter((sec) => {
+      const text = [sec.title, sec.body || "", sec.tip || "", ...(sec.bullets || [])]
+        .join(" ")
+        .toLowerCase();
+      return text.includes(q);
+    });
+  }, [search]);
 
   useEffect(() => {
     async function fetchData() {
@@ -134,37 +164,71 @@ const Helps = () => {
 
   const renderHelps = () => {
     return (
-      <>
-        <div className={`${classes.mainPaper} ${classes.mainPaperContainer}`}>
-          {records.length ? records.map((record, key) => (
-            <Paper key={key} className={`${classes.helpPaper} ${classes.paperHover}`} onClick={() => openVideoModal(record.video)}>
-              <img
-                src={`https://img.youtube.com/vi/${record.video}/mqdefault.jpg`}
-                alt="Thumbnail"
-                className={classes.videoThumbnail}
-              />
-              <Typography variant="button" className={classes.videoTitle}>
-                {record.title}
+      <Box className={classes.mainPaperContainer}>
+        <Paper className={classes.manualCard} elevation={0}>
+          <Box className={classes.manualHeaderRow}>
+            <Box>
+              <Typography variant="h6" style={{ fontWeight: 600 }}>
+                Manual do Sistema — Como configurar e usar
               </Typography>
-              <Typography variant="caption" className={classes.videoDescription}>
-                {record.description}
+              <Typography variant="caption" color="textSecondary">
+                Passo a passo atualizado com todos os parâmetros, agenda Google, Agentes IA e Resolvidos
               </Typography>
-            </Paper>
-          )) : null}
-        </div>
-      </>
+            </Box>
+            <TextField
+              size="small"
+              variant="outlined"
+              placeholder="Buscar tópico ou parâmetro..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchRounded fontSize="small" color="action" />
+                  </InputAdornment>
+                ),
+              }}
+              style={{ minWidth: 260 }}
+            />
+          </Box>
+          <HelpDocContent intro={SYSTEM_MANUAL_INTRO} sections={filteredSections} />
+        </Paper>
+
+        {records.length > 0 && (
+          <Box>
+            <Typography variant="subtitle1" style={{ fontWeight: 600, marginBottom: 12 }}>
+              Vídeos tutoriais ({records.length})
+            </Typography>
+            <div className={classes.mainPaper}>
+              {records.map((record, key) => (
+                <Paper key={key} className={`${classes.helpPaper} ${classes.paperHover}`} onClick={() => openVideoModal(record.video)}>
+                  <img
+                    src={`https://img.youtube.com/vi/${record.video}/mqdefault.jpg`}
+                    alt="Thumbnail"
+                    className={classes.videoThumbnail}
+                  />
+                  <Typography variant="button" className={classes.videoTitle}>
+                    {record.title}
+                  </Typography>
+                  <Typography variant="caption" className={classes.videoDescription}>
+                    {record.description}
+                  </Typography>
+                </Paper>
+              ))}
+            </div>
+          </Box>
+        )}
+      </Box>
     );
   };
 
   return (
     <MainContainer>
       <MainHeader>
-        <Title>{i18n.t("helps.title")} ({records.length})</Title>
+        <Title>Manual e {i18n.t("helps.title")}</Title>
         <MainHeaderButtonsWrapper></MainHeaderButtonsWrapper>
       </MainHeader>
-      <div className={classes.mainPaper}>
-        {renderHelps()}
-      </div>
+      {renderHelps()}
       {renderVideoModal()}
     </MainContainer>
   );

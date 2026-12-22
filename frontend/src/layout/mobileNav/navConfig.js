@@ -160,7 +160,7 @@ export function buildMoreSections(perms, t) {
         { to: "/settings", label: t("Configurações"), icon: Settings },
         perms.showPlatformApi && { to: "/platform-api", label: t("API & MCP"), icon: Webhook },
         perms.showMessagesApi && { to: "/api", label: t("API de mensagens"), icon: Code },
-        perms.hasHelps && { to: "/helps", label: t("Ajuda"), icon: HelpCircle },
+        { to: "/helps", label: t("Ajuda"), icon: HelpCircle },
       ],
     },
     {

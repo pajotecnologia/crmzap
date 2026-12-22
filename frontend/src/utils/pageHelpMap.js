@@ -55,6 +55,7 @@ export const PAGE_HELP_TOPICS = {
 
 const PREFIX_TOPICS = [
   ["/prompts/create", "promptsAgent"],
+  ["/prompts/", "promptsAgent"],
   ["/campaign/", "campaignReport"],
   ["/contact-lists/", "contactListItems"],
   ["/flowbuilder/", "flowbuilder"],
@@ -69,7 +70,6 @@ const NO_HELP_PREFIXES = [
   "/white-label",
   "/payment",
   "/reset-password",
-  "/tickets",
 ];
 
 export function getHelpTopicForPath(pathname = "") {

@@ -835,14 +835,12 @@ const MainListItems = ({ collapsed, drawerClose, section, ticketsCount = 0 }) =>
             )}
           </Collapse>
 
-          {hasHelps && (
-            <ListItemLink
-              to="/helps"
-              primary={i18n.t("mainDrawer.listItems.helps")}
-              icon={<AppIcon icon={HelpCircle} />}
-              collapsed={collapsed}
-            />
-          )}
+          <ListItemLink
+            to="/helps"
+            primary={i18n.t("mainDrawer.listItems.helps")}
+            icon={<AppIcon icon={HelpCircle} />}
+            collapsed={collapsed}
+          />
 
           {isInternalAutomationUser(user) && (
             <ListItemLink to="/automacao-interna" primary={translateUi("Automação Interna")} icon={<AppIcon icon={Zap} />} collapsed={collapsed} />

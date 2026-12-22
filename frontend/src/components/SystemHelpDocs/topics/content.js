@@ -1250,6 +1250,19 @@ export const HELP_CONTENT = {
       },
     ]
   ),
+  helps: doc(
+    "Manual e Ajuda do Sistema",
+    "Guia completo de configuração, parâmetros do Agente IA, Google Calendar, WhatsApp e limpeza da aba Resolvidos.",
+    [
+      {
+        title: "Onde encontrar tudo",
+        bullets: [
+          "Nesta tela (/helps) você consulta o Manual do Sistema com busca por tópico ou parâmetro",
+          "Em qualquer página do CRM, clique em '?' (Ajuda desta página) para abrir o guia específico daquela tela",
+        ],
+      },
+    ]
+  ),
   queues: { title: "Filas e Chatbot", special: "queues" },
   prompts: { title: "Agentes IA", special: "prompts" },
   promptsAgent: { title: "Editor do agente IA", special: "promptsAgent" },
