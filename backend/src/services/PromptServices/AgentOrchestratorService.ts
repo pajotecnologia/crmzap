@@ -133,6 +133,11 @@ import {
   userRequestsScheduling
 } from "../../helpers/assistantScheduleIntent";
 import {
+  combineSaoPauloDateAndTime,
+  parseDateTimeFromText,
+  parseIsoOrFormattedDateInSaoPaulo
+} from "../../helpers/parseDateTimeFromText";
+import {
   assistantTextFalselyConfirmsSchedule,
   buildSoftDeclineDeferralReply,
   userExpressesSoftDeclineOrDeferral
@@ -536,6 +541,40 @@ function findRecentOfferedScheduleDateTime(messages: Message[]): {
     if (parsed.matched && parsed.date) return parsed;
   }
   return { matched: false, date: null };
+}
+
+function findRecentMessageExplicitTime(messages: Message[]): Date | null {
+  for (const m of [...(messages || [])].reverse().slice(0, 10)) {
+    const body = String((m as any)?.body || "").trim();
+    if (!body) continue;
+    const p = parseDateTimeFromText(body);
+    if (p.matched && p.hasExplicitTime && p.date) return p.date;
+  }
+  return null;
+}
+
+function findRecentMessageExplicitDate(messages: Message[]): Date | null {
+  for (const m of [...(messages || [])].reverse().slice(0, 10)) {
+    const body = String((m as any)?.body || "").trim();
+    if (!body) continue;
+    const p = parseDateTimeFromText(body);
+    if (p.matched && p.hasExplicitDate && p.date) return p.date;
+  }
+  return null;
+}
+
+function getCurrentBrasiliaClockLabel(now = new Date()): string {
+  const dateStr = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).format(now);
+  return dateStr;
 }
 
 function extractQuestionSentences(text: string): string[] {
@@ -1000,6 +1039,7 @@ function buildOrchestratorSystemPrompt(params: {
     roteiroCursor ? `${roteiroCursor}\n` : "",
     firstHint ? `${firstHint}\n` : "",
     "Voce e o ORQUESTRADOR LLM-FIRST do agente de WhatsApp.",
+    `Data e hora atual (Brasilia / America/Sao_Paulo): ${getCurrentBrasiliaClockLabel()}. Ao interpretar 'hoje', 'amanha' ou preencher actionVariables.date para agendamento/remarcacao, use sempre este calendario de Brasilia em ISO com offset -03:00 (ex.: 2026-12-24T15:00:00-03:00).`,
     "Leia na ordem: escopo acima, estado do roteiro no ticket, cursor do roteiro, CONTEXTO DO ROTEIRO (se houver), Regras Gerais, script longo, etapas JSON, memoria e historico. Depois decida a proxima resposta.",
     "As ETAPAS (JSON) e o attendanceScript definem o roteiro: ordem semantica, textos ao cliente e objetivos. Nao e menu de chatbot; o roteiro e ORIENTACAO COMERCIAL — nao sequencia rigida. Siga o conteudo sem empilhar varias etapas na mesma mensagem.",
     "Prioridade deste turno: ENTENDER A MENSAGEM → IDENTIFICAR A INTENCAO → RESPONDER A SOLICITACAO → CONTINUAR O ROTEIRO SO SE FIZER SENTIDO.",
@@ -1056,7 +1096,7 @@ function buildOrchestratorSystemPrompt(params: {
       : []),
     ...(features.actionsEnabled && cancelScheduleAction
       ? [
-          `- CANCELAMENTO DE AGENDAMENTO: quando o cliente pedir explicitamente para cancelar ou desmarcar um agendamento existente, use execute_action ou reply_and_execute_action com actionSlug="${cancelScheduleAction.slug}" para excluir do CRM e do Google Agenda. Nunca diga que cancelou sem executar a action.`
+          `- CANCELAMENTO DE AGENDAMENTO: so use execute_action ou reply_and_execute_action com actionSlug="${cancelScheduleAction.slug}" quando o cliente pedir EXPLICITAMENTE para cancelar ou desmarcar. NUNCA cancele quando o cliente disser apenas que o horario/dia esta errado ou pedir para corrigir/trocar — nesses casos use remarcacao (${rescheduleAction?.slug || "remarcaragendamento"}). Nunca diga que cancelou sem executar a action.`
         ]
       : []),
     "- Nunca repita etapa, pergunta ou bloco ja enviado/respondido.",
@@ -2121,14 +2161,31 @@ export async function runAgentOrchestrator(
     const isRescheduleAction = isRescheduleScheduleActionSlug(decision.decision.actionSlug);
     const isCancelScheduleAction = isCancelScheduleActionSlug(decision.decision.actionSlug);
     if (isCancelScheduleAction) {
+      const explicitCancelRequested = userRequestsCancelSchedule(params.userText);
+      if (!explicitCancelRequested) {
+        logger.info(
+          `[AGENT-ORCH] cancelarAgendamento bloqueado ticket=${params.ticket.id} — cliente não pediu cancelamento explícito (${JSON.stringify(params.userText)})`
+        );
+        const reply = applyAgentOrchestratorGuardrails(
+          "Você gostaria de cancelar definitivamente o agendamento ou apenas corrigir o dia e horário?",
+          {
+            lastAssistantText: lastAssistantText(recentMessages),
+            missingData: [],
+            actionConfirmed: false
+          }
+        );
+        await persistSemanticState(params.ticket, params.prompt, decision, {
+          userText: params.userText,
+          usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText,
+          reply
+        });
+        return { handled: true, reply, decision };
+      }
       actionVariables = {
         ...actionVariables,
         lastUserMessage: params.userText,
         customerReply: params.userText,
-        cancelAuthorized:
-          userRequestsCancelSchedule(params.userText) ||
-          decision.decision.type === "execute_action" ||
-          decision.decision.type === "reply_and_execute_action"
+        cancelAuthorized: true
       };
     }
     const isScheduleAction =
@@ -2140,9 +2197,12 @@ export async function runAgentOrchestrator(
         effectiveSlugLower.includes("agend"));
     if (isScheduleAction) {
       const userDate = userProvidesScheduleDateTime(params.userText);
-      const lastAsstDate = !userDate.matched
-        ? findRecentOfferedScheduleDateTime(recentMessages)
-        : { matched: false, date: null };
+      const llmDateParsed = parseIsoOrFormattedDateInSaoPaulo(actionVariables.date);
+      const replyDateParsed = parseDateTimeFromText(decision.reply || "");
+      const lastAsstDate =
+        !userDate.matched || !userDate.hasExplicitTime || !userDate.hasExplicitDate
+          ? findRecentOfferedScheduleDateTime(recentMessages)
+          : { matched: false, date: null };
       const agentOffer = assistantTextImpliesSchedulingOffer(decision.reply || "");
       const userAsked =
         userRequestsScheduling(params.userText) ||
@@ -2150,25 +2210,53 @@ export async function runAgentOrchestrator(
       const userConfirmedPriorOffer =
         Boolean(lastAsstDate.matched && lastAsstDate.date) &&
         userConfirmsOfferedSchedule(params.userText);
+
+      let resolvedDate: Date | null = null;
       if (userDate.matched && userDate.date) {
-        actionVariables = {
-          ...actionVariables,
-          date: userDate.date,
-          customerReply: params.userText,
-          lastUserMessage: params.userText,
-          scheduleAuthorized: true
-        };
+        if (userDate.hasExplicitDate && userDate.hasExplicitTime) {
+          resolvedDate = userDate.date;
+        } else if (userDate.hasExplicitDate && !userDate.hasExplicitTime) {
+          // Mensagem do cliente trouxe apenas a data (ex.: "amanhã é 24"):
+          // preserva o horário da conversa / resposta / LLM em vez de inventar 09:00.
+          const timeSource =
+            (replyDateParsed.matched && replyDateParsed.hasExplicitTime ? replyDateParsed.date : null) ||
+            (llmDateParsed?.hasExplicitTime ? llmDateParsed.date : null) ||
+            lastAsstDate.date ||
+            findRecentMessageExplicitTime(recentMessages);
+          if (timeSource) {
+            resolvedDate = combineSaoPauloDateAndTime(userDate.date, timeSource);
+          }
+        } else if (!userDate.hasExplicitDate && userDate.hasExplicitTime) {
+          // Mensagem do cliente trouxe apenas o horário (ex.: "às 15h"):
+          // preserva a data da conversa / resposta / LLM se existir.
+          const dateSource =
+            (replyDateParsed.matched && replyDateParsed.hasExplicitDate ? replyDateParsed.date : null) ||
+            (llmDateParsed?.hasExplicitDate ? llmDateParsed.date : null) ||
+            lastAsstDate.date ||
+            findRecentMessageExplicitDate(recentMessages) ||
+            userDate.date;
+          resolvedDate = combineSaoPauloDateAndTime(dateSource, userDate.date);
+        }
       } else if (userConfirmedPriorOffer && lastAsstDate.date) {
+        resolvedDate = lastAsstDate.date;
+      } else if (llmDateParsed?.date) {
+        if (llmDateParsed.hasExplicitDate && !llmDateParsed.hasExplicitTime) {
+          const timeSource =
+            (replyDateParsed.matched && replyDateParsed.hasExplicitTime ? replyDateParsed.date : null) ||
+            lastAsstDate.date ||
+            findRecentMessageExplicitTime(recentMessages);
+          if (timeSource) {
+            resolvedDate = combineSaoPauloDateAndTime(llmDateParsed.date, timeSource);
+          }
+        } else {
+          resolvedDate = llmDateParsed.date;
+        }
+      }
+
+      if (resolvedDate) {
         actionVariables = {
           ...actionVariables,
-          date: lastAsstDate.date,
-          customerReply: params.userText,
-          lastUserMessage: params.userText,
-          scheduleAuthorized: true
-        };
-      } else if (actionVariables.date) {
-        actionVariables = {
-          ...actionVariables,
+          date: resolvedDate,
           customerReply: params.userText,
           lastUserMessage: params.userText,
           scheduleAuthorized: true

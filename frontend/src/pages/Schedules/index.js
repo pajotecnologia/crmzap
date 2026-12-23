@@ -983,11 +983,16 @@ const Schedules = () => {
                         <div key={schedule.id} className="event-container">
                           <div style={eventTitleStyle}>{schedule?.contact?.name}</div>
                           <DeleteOutlineIcon
-                            onClick={() => handleDeleteSchedule(schedule.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeletingSchedule(schedule);
+                              setConfirmModalOpen(true);
+                            }}
                             className="delete-icon"
                           />
                           <EditIcon
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               handleEditSchedule(schedule);
                               setScheduleModalOpen(true);
                             }}

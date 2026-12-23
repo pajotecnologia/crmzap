@@ -165,9 +165,16 @@ export function userMessageMatchesSchedulingTriggers(
 export function userProvidesScheduleDateTime(text: string): {
   matched: boolean;
   date: Date | null;
+  hasExplicitDate: boolean;
+  hasExplicitTime: boolean;
 } {
   const parsed = parseDateTimeFromText(text);
-  return { matched: parsed.matched, date: parsed.date };
+  return {
+    matched: parsed.matched,
+    date: parsed.date,
+    hasExplicitDate: parsed.hasExplicitDate,
+    hasExplicitTime: parsed.hasExplicitTime
+  };
 }
 
 export function scheduleExecutionAuthorized(params: {
@@ -203,11 +210,12 @@ export function userRequestsCancelSchedule(text: string): boolean {
   const t = stripDiacritics(text).trim();
   if (!t || t.length < 4) return false;
   if (/\bnao\s+(quero|precisa|preciso)\s+cancelar\b/.test(t)) return false;
+  if (userRequestsRescheduling(t)) return false;
   const patterns = [
     /\b(cancelar|cancele|cancelamento|desmarcar|desmarque)\b[^.!?]{0,40}\b(agendamento|horario|data|reuniao|demonstracao|demo|visita|consulta|reserva|compromisso)\b/,
     /\b(agendamento|horario|reuniao|demonstracao|demo|visita|consulta|reserva)\b[^.!?]{0,30}\b(cancelar|cancele|desmarcar|desmarque|excluir|apagar|remover)\b/,
-    /^(quero|preciso|gostaria\s+de|pode|favor|pfv)?\s*(cancelar|desmarcar)(\s+(ele|isso|tudo|agora|por\s+favor))?[!.?]*$/,
-    /\b(nao\s+(vou|posso|consigo)\s+(mais\s+)?(participar|ir|comparecer|fazer))\b[^.!?]{0,40}\b(reuniao|demonstracao|demo|visita|consulta|agendamento|horario)?\b/
+    /^(quero|preciso|gostaria\s+de|pode|favor|pfv)?\s*(cancelar|desmarcar)(\s+(ele|isso|o\s+agendamento|a\s+reuniao|agora|por\s+favor))?[!.?]*$/,
+    /\b(nao\s+(vou|posso|consigo)\s+(mais\s+)?(participar|comparecer))\b[^.!?]{0,40}\b(da\s+)?(reuniao|demonstracao|demo|visita|consulta|agendamento)\b/
   ];
   return patterns.some((p) => p.test(t));
 }

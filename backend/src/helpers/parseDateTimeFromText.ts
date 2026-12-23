@@ -79,12 +79,102 @@ function buildSaoPauloDate(
   return new Date(iso);
 }
 
-export function parseDateTimeFromText(text: string): { date: Date | null; matched: boolean } {
+export function getSaoPauloParts(date: Date): {
+  ymd: string;
+  hhmm: string;
+  hours: number;
+  minutes: number;
+} {
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: SP_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(date);
+  const hhmm = new Intl.DateTimeFormat("en-GB", {
+    timeZone: SP_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).format(date);
+  const [hStr, mStr] = hhmm.split(":");
+  return {
+    ymd,
+    hhmm,
+    hours: parseInt(hStr || "0", 10),
+    minutes: parseInt(mStr || "0", 10)
+  };
+}
+
+/**
+ * Combina o dia (em America/Sao_Paulo) de `dateSource` com o horário (em America/Sao_Paulo) de `timeSource`.
+ */
+export function combineSaoPauloDateAndTime(dateSource: Date, timeSource: Date): Date {
+  const { ymd } = getSaoPauloParts(dateSource);
+  const { hhmm } = getSaoPauloParts(timeSource);
+  return new Date(`${ymd}T${hhmm}:00${SP_OFFSET}`);
+}
+
+/**
+ * Converte ISO string (com ou sem offset), Date ou texto livre em Date interpretando
+ * strings sem timezone no fuso America/Sao_Paulo (-03:00).
+ */
+export function parseIsoOrFormattedDateInSaoPaulo(value: unknown): {
+  date: Date;
+  hasExplicitDate: boolean;
+  hasExplicitTime: boolean;
+} | null {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return { date: value, hasExplicitDate: true, hasExplicitTime: true };
+  }
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const d = new Date(`${raw}T09:00:00${SP_OFFSET}`);
+    return isNaN(d.getTime())
+      ? null
+      : { date: d, hasExplicitDate: true, hasExplicitTime: false };
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?$/.test(raw)) {
+    const d = new Date(`${raw.replace(" ", "T")}${SP_OFFSET}`);
+    return isNaN(d.getTime())
+      ? null
+      : { date: d, hasExplicitDate: true, hasExplicitTime: true };
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) {
+    const d = new Date(raw);
+    return isNaN(d.getTime())
+      ? null
+      : { date: d, hasExplicitDate: true, hasExplicitTime: true };
+  }
+
+  const parsed = parseDateTimeFromText(raw);
+  if (parsed.matched && parsed.date) {
+    return {
+      date: parsed.date,
+      hasExplicitDate: parsed.hasExplicitDate,
+      hasExplicitTime: parsed.hasExplicitTime
+    };
+  }
+  return null;
+}
+
+export function parseDateTimeFromText(text: string): {
+  date: Date | null;
+  matched: boolean;
+  hasExplicitDate: boolean;
+  hasExplicitTime: boolean;
+} {
   const t = String(text || "")
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}/gu, "");
-  if (!t.trim()) return { date: null, matched: false };
+  if (!t.trim()) {
+    return { date: null, matched: false, hasExplicitDate: false, hasExplicitTime: false };
+  }
 
   const nowSp = getNowPartsInSaoPaulo();
   let year = nowSp.year;
@@ -93,12 +183,25 @@ export function parseDateTimeFromText(text: string): { date: Date | null; matche
   let foundDate = false;
 
   const dateMatch = t.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/);
+  const dayOnlyMatch = !dateMatch ? t.match(/\bdia\s+(\d{1,2})\b/) : null;
   if (dateMatch) {
     day = parseInt(dateMatch[1], 10);
     month = parseInt(dateMatch[2], 10);
     year = dateMatch[3] ? parseInt(dateMatch[3], 10) : nowSp.year;
     if (year < 100) year += 2000;
     foundDate = true;
+  } else if (dayOnlyMatch) {
+    const parsedDay = parseInt(dayOnlyMatch[1], 10);
+    if (parsedDay >= 1 && parsedDay <= 31) {
+      day = parsedDay;
+      if (day < nowSp.day) {
+        const nextMonthBase = new Date(Date.UTC(nowSp.year, nowSp.month, 1, 15, 0, 0));
+        const nm = getNowPartsInSaoPaulo(nextMonthBase);
+        month = nm.month;
+        year = nm.year;
+      }
+      foundDate = true;
+    }
   } else if (/\b(hoje)\b/.test(t)) {
     foundDate = true;
   } else if (/\b(amanha)\b/.test(t)) {
@@ -142,10 +245,13 @@ export function parseDateTimeFromText(text: string): { date: Date | null; matche
     }
   }
 
+  const parsedTime = parseTimeFromText(t) || parseImplicitPeriodTimeFromText(t);
+  const hasExplicitTime = parsedTime !== null;
+  const hasExplicitDate = foundDate;
+
   /** Só horário (ex.: "às 15h", "14:30") — assume o dia de hoje em America/Sao_Paulo. */
   if (!foundDate) {
-    const onlyTime = parseTimeFromText(t);
-    if (onlyTime) {
+    if (parsedTime) {
       day = nowSp.day;
       month = nowSp.month;
       year = nowSp.year;
@@ -153,10 +259,16 @@ export function parseDateTimeFromText(text: string): { date: Date | null; matche
     }
   }
 
-  if (!foundDate) return { date: null, matched: false };
-  const parsedTime = parseTimeFromText(t) || parseImplicitPeriodTimeFromText(t);
+  if (!foundDate) {
+    return { date: null, matched: false, hasExplicitDate: false, hasExplicitTime: false };
+  }
   const hours = parsedTime?.hours ?? 9;
   const minutes = parsedTime?.minutes ?? 0;
   const dt = buildSaoPauloDate(year, month, day, hours, minutes);
-  return { date: isNaN(dt.getTime()) ? null : dt, matched: true };
+  return {
+    date: isNaN(dt.getTime()) ? null : dt,
+    matched: !isNaN(dt.getTime()),
+    hasExplicitDate,
+    hasExplicitTime
+  };
 }

@@ -39,7 +39,11 @@ import {
   resolveEffectiveInventoryReplyConfig
 } from "../../helpers/formatInventoryAgentReply";
 import { normalizeTicketDataWebhook } from "../AgentProactiveServices/agentProactiveTicketState";
-import { parseDateTimeFromText } from "../../helpers/parseDateTimeFromText";
+import {
+  combineSaoPauloDateAndTime,
+  parseDateTimeFromText,
+  parseIsoOrFormattedDateInSaoPaulo
+} from "../../helpers/parseDateTimeFromText";
 import {
   findCombinedScheduleConflict,
   queryAgendaAvailability
@@ -1594,23 +1598,21 @@ function resolveAgendamentoWhen(variables?: Record<string, unknown>): Date | nul
   if (variables.useNow === true || variables.scheduleNow === true) {
     return new Date();
   }
-  const v = variables.date;
-  if (v instanceof Date && !isNaN(v.getTime())) return v;
-  if (typeof v === "string" && v.trim()) {
-    const raw = v.trim();
-    const normalizedIso = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/.test(raw)
-      ? `${raw.replace(" ", "T")}-03:00`
-      : raw;
-    const d = new Date(normalizedIso);
-    if (!isNaN(d.getTime())) return d;
-    const parsedFromVar = parseDateTimeFromText(raw);
-    if (parsedFromVar.matched && parsedFromVar.date) return parsedFromVar.date;
+  const reply = String(variables.customerReply ?? variables.lastUserMessage ?? "").trim();
+  const parsedReply = reply ? parseDateTimeFromText(reply) : null;
+  const parsedVar = parseIsoOrFormattedDateInSaoPaulo(variables.date);
+
+  if (parsedVar && parsedReply?.matched && parsedReply.date) {
+    if (parsedReply.hasExplicitDate && !parsedReply.hasExplicitTime && parsedVar.hasExplicitTime) {
+      return combineSaoPauloDateAndTime(parsedReply.date, parsedVar.date);
+    }
+    if (!parsedReply.hasExplicitDate && parsedReply.hasExplicitTime && parsedVar.hasExplicitDate) {
+      return combineSaoPauloDateAndTime(parsedVar.date, parsedReply.date);
+    }
   }
-  const reply = variables.customerReply ?? variables.lastUserMessage;
-  if (typeof reply === "string" && reply.trim()) {
-    const { date, matched } = parseDateTimeFromText(reply);
-    if (matched && date) return date;
-  }
+
+  if (parsedVar) return parsedVar.date;
+  if (parsedReply?.matched && parsedReply.date) return parsedReply.date;
   return null;
 }
 

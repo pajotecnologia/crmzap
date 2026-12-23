@@ -34,8 +34,14 @@ import {
   userConfirmsOfferedSchedule,
   userMessageMatchesSchedulingTriggers,
   userProvidesScheduleDateTime,
-  userRequestsScheduling
+  userRequestsScheduling,
+  userRequestsRescheduling,
+  userRequestsCancelSchedule
 } from "../../helpers/assistantScheduleIntent";
+import {
+  combineSaoPauloDateAndTime,
+  parseDateTimeFromText
+} from "../../helpers/parseDateTimeFromText";
 import { userExpressesSoftDeclineOrDeferral } from "../../helpers/assistantUserDeclineIntent";
 import {
   activityExecutionAuthorized,
@@ -261,17 +267,34 @@ async function tryInboundScheduleResolution(
     };
   }
 
+  if (userRequestsRescheduling(body) || userRequestsCancelSchedule(body)) {
+    return null;
+  }
   const userPatterns = normalizePatternList((scheduleAction as any).userTriggerPatterns);
   const userAsked = userRequestsScheduling(body);
   const userPatternHit = userMessageMatchesSchedulingTriggers(body, userPatterns);
   const agentOffered = assistantTextImpliesSchedulingOffer(lastAssistantText);
   const hasPendingSchedule = existingIntents.some((i) => i.kind === "schedule");
-  const { matched: hasDate, date } = userProvidesScheduleDateTime(body);
+  const parsedUser = userProvidesScheduleDateTime(body);
+  const hasDate = parsedUser.matched && Boolean(parsedUser.date);
   const userConfirmedOffer = !hasDate && userConfirmsOfferedSchedule(body);
-  const offeredFromAssistant = userConfirmedOffer
-    ? extractConfirmedOfferDateTimeFromAssistant(lastAssistantText)
-    : { matched: false, date: null };
-  const resolvedDate = hasDate && date ? date : offeredFromAssistant.matched ? offeredFromAssistant.date : null;
+  const offeredFromAssistant =
+    userConfirmedOffer || (hasDate && !parsedUser.hasExplicitTime)
+      ? extractConfirmedOfferDateTimeFromAssistant(lastAssistantText)
+      : { matched: false, date: null };
+  const lastAsstParsed = parseDateTimeFromText(lastAssistantText);
+  let resolvedDate: Date | null = null;
+  if (hasDate && parsedUser.date) {
+    if (parsedUser.hasExplicitTime) {
+      resolvedDate = parsedUser.date;
+    } else if (offeredFromAssistant.matched && offeredFromAssistant.date) {
+      resolvedDate = combineSaoPauloDateAndTime(parsedUser.date, offeredFromAssistant.date);
+    } else if (lastAsstParsed.matched && lastAsstParsed.hasExplicitTime && lastAsstParsed.date) {
+      resolvedDate = combineSaoPauloDateAndTime(parsedUser.date, lastAsstParsed.date);
+    }
+  } else if (offeredFromAssistant.matched && offeredFromAssistant.date) {
+    resolvedDate = offeredFromAssistant.date;
+  }
 
   const scheduleContext =
     userAsked ||
@@ -497,6 +520,9 @@ export async function resolvePendingIntents(
     const tryResolve = async (): Promise<boolean> => {
       switch (intent.kind) {
         case "schedule": {
+          if (userRequestsRescheduling(body) || userRequestsCancelSchedule(body)) {
+            return false;
+          }
           const parsed = userProvidesScheduleDateTime(body);
           const contextOk =
             assistantTextImpliesSchedulingOffer(lastAssistantText) ||
@@ -510,7 +536,7 @@ export async function resolvePendingIntents(
           if (!contextOk) {
             return false;
           }
-          if (parsed.matched && parsed.date && prompt) {
+          if (parsed.matched && parsed.date && parsed.hasExplicitTime && prompt) {
             const result = await executeSmartAction(
               "agendamento",
               prompt,
