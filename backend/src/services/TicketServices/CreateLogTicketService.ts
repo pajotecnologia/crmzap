@@ -30,7 +30,9 @@ type logType =
   | "consultar_produtos"
   | "passar_preco"
   | "enviar_link"
-  | "agendamento_criado";
+  | "agendamento_criado"
+  | "agendamento_remarcado"
+  | "agendamento_cancelado";
 
 interface Request {
   type: logType;

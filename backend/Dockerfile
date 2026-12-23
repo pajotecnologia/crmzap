@@ -15,8 +15,9 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# ffmpeg do sistema — ffmpeg-static costuma falhar no Alpine (musl)
-RUN apk add --no-cache ffmpeg
+# ffmpeg + tzdata para fuso horario America/Sao_Paulo no Alpine (musl)
+RUN apk add --no-cache ffmpeg tzdata
+ENV TZ=America/Sao_Paulo
 
 COPY package.json package-lock.json* .npmrc ./
 # typescript fica em dependencies (migrations .ts via ts-node no start).

@@ -91,22 +91,45 @@ function isAgendaGroundedActionSlug(slug: string | null | undefined): boolean {
   return s.includes("consultaragenda") || s.includes("verificaragenda");
 }
 
+function isRescheduleScheduleActionSlug(slug: string | null | undefined): boolean {
+  const s = String(slug || "")
+    .toLowerCase()
+    .replace(/[_-]/g, "");
+  return s.includes("remarcar") || s.includes("reagendar");
+}
+
+function isCancelScheduleActionSlug(slug: string | null | undefined): boolean {
+  const s = String(slug || "")
+    .toLowerCase()
+    .replace(/[_-]/g, "");
+  return s.includes("cancelaragend") || s.includes("desmarcar");
+}
+
 function preferGroundedAgendaReply(
   decisionReply: string,
   actionSlug: string | null | undefined,
   actionResult?: { success?: boolean; message?: string; data?: unknown }
 ): string {
-  if (!actionResult?.success || !isAgendaGroundedActionSlug(actionSlug)) {
+  if (!actionResult?.success) {
     return decisionReply;
   }
-  const grounded = String(actionResult.message || "").trim();
-  return grounded || decisionReply;
+  if (
+    isAgendaGroundedActionSlug(actionSlug) ||
+    isRescheduleScheduleActionSlug(actionSlug) ||
+    isCancelScheduleActionSlug(actionSlug)
+  ) {
+    const grounded = String(actionResult.message || "").trim();
+    return grounded || decisionReply;
+  }
+  return decisionReply;
 }
 import {
   assistantTextImpliesSchedulingOffer,
   extractConfirmedOfferDateTimeFromAssistant,
   userConfirmsOfferedSchedule,
   userProvidesScheduleDateTime,
+  userRequestsCancelSchedule,
+  userRequestsRescheduling,
   userRequestsScheduling
 } from "../../helpers/assistantScheduleIntent";
 import {
@@ -953,6 +976,16 @@ function buildOrchestratorSystemPrompt(params: {
       String(a.type || "").toLowerCase() === "consultar_agenda" ||
       isAgendaGroundedActionSlug(a.slug)
   );
+  const rescheduleAction = (params.actions || []).find(
+    (a) =>
+      String(a.type || "").toLowerCase() === "remarcar_agendamento" ||
+      isRescheduleScheduleActionSlug(a.slug)
+  );
+  const cancelScheduleAction = (params.actions || []).find(
+    (a) =>
+      String(a.type || "").toLowerCase() === "cancelar_agendamento" ||
+      isCancelScheduleActionSlug(a.slug)
+  );
   const userAskedSideQuest =
     pausedForSideQuest ||
     (params.ticket as any)?.__sideQuestDeferToLlm === true ||
@@ -1014,6 +1047,16 @@ function buildOrchestratorSystemPrompt(params: {
     ...(features.actionsEnabled && agendaQueryAction
       ? [
           `- AGENDA / CALENDARIO: sempre que o cliente perguntar disponibilidade, horarios livres, dias vagos, agendamentos ou pedir para checar a agenda/calendario, use execute_action ou reply_and_execute_action com actionSlug="${agendaQueryAction.slug}". Nunca invente horarios livres nem diga que nao tem acesso ao calendario — o backend consulta CRM e Google Calendar em tempo real.`
+        ]
+      : []),
+    ...(features.actionsEnabled && rescheduleAction
+      ? [
+          `- REMARCACAO DE AGENDAMENTO: quando o cliente pedir para remarcar, reagendar, trocar dia/horario ou transferir um agendamento existente, NAO crie um novo agendamento duplicado. Use execute_action ou reply_and_execute_action com actionSlug="${rescheduleAction.slug}" assim que tiver o novo dia e horario (ele transfere o mesmo registro no CRM e no Google Agenda). Se ainda faltar o novo dia/horario, pergunte primeiro.`
+        ]
+      : []),
+    ...(features.actionsEnabled && cancelScheduleAction
+      ? [
+          `- CANCELAMENTO DE AGENDAMENTO: quando o cliente pedir explicitamente para cancelar ou desmarcar um agendamento existente, use execute_action ou reply_and_execute_action com actionSlug="${cancelScheduleAction.slug}" para excluir do CRM e do Google Agenda. Nunca diga que cancelou sem executar a action.`
         ]
       : []),
     "- Nunca repita etapa, pergunta ou bloco ja enviado/respondido.",
@@ -1822,8 +1865,13 @@ export async function runAgentOrchestrator(
     usefulUserAnswer: lastQuestionContext.usefulAnswer || params.userText
   });
 
-  /** Runtime hard-stop: qualquer recusa/adiamento → reply_only + resposta garantida (LLM ou fallback). */
-  if (userExpressesSoftDeclineOrDeferral(params.userText)) {
+  /** Runtime hard-stop: qualquer recusa/adiamento → reply_only + resposta garantida (LLM ou fallback).
+   * Exceção: se o cliente pede para remarcar/trocar dia ou cancelar um agendamento existente, segue para o fluxo de remarcação/cancelamento. */
+  if (
+    !userRequestsRescheduling(params.userText) &&
+    !userRequestsCancelSchedule(params.userText) &&
+    userExpressesSoftDeclineOrDeferral(params.userText)
+  ) {
     const slugLower = String(decision.decision.actionSlug || "").toLowerCase();
     const isAgendaQueryAction = isAgendaGroundedActionSlug(decision.decision.actionSlug);
     const isScheduleAction =
@@ -2047,18 +2095,58 @@ export async function runAgentOrchestrator(
         customerReply: params.userText
       };
     }
+    if (
+      !isAgendaQueryAction &&
+      !isRescheduleScheduleActionSlug(decision.decision.actionSlug) &&
+      !isCancelScheduleActionSlug(decision.decision.actionSlug) &&
+      (slugLower === "agendamento" || slugLower === "agendar" || slugLower.includes("agend")) &&
+      userRequestsRescheduling(params.userText)
+    ) {
+      const rescheduleTool = actions.find(
+        (a) =>
+          String(a.type || "").toLowerCase() === "remarcar_agendamento" ||
+          isRescheduleScheduleActionSlug(a.slug)
+      );
+      if (rescheduleTool?.slug) {
+        decision = {
+          ...decision,
+          decision: {
+            ...decision.decision,
+            actionSlug: rescheduleTool.slug
+          }
+        };
+      }
+    }
+    const effectiveSlugLower = String(decision.decision.actionSlug || "").toLowerCase();
+    const isRescheduleAction = isRescheduleScheduleActionSlug(decision.decision.actionSlug);
+    const isCancelScheduleAction = isCancelScheduleActionSlug(decision.decision.actionSlug);
+    if (isCancelScheduleAction) {
+      actionVariables = {
+        ...actionVariables,
+        lastUserMessage: params.userText,
+        customerReply: params.userText,
+        cancelAuthorized:
+          userRequestsCancelSchedule(params.userText) ||
+          decision.decision.type === "execute_action" ||
+          decision.decision.type === "reply_and_execute_action"
+      };
+    }
     const isScheduleAction =
       !isAgendaQueryAction &&
-      (slugLower === "agendamento" ||
-        slugLower === "agendar" ||
-        slugLower.includes("agend"));
+      !isCancelScheduleAction &&
+      (isRescheduleAction ||
+        effectiveSlugLower === "agendamento" ||
+        effectiveSlugLower === "agendar" ||
+        effectiveSlugLower.includes("agend"));
     if (isScheduleAction) {
       const userDate = userProvidesScheduleDateTime(params.userText);
       const lastAsstDate = !userDate.matched
         ? findRecentOfferedScheduleDateTime(recentMessages)
         : { matched: false, date: null };
       const agentOffer = assistantTextImpliesSchedulingOffer(decision.reply || "");
-      const userAsked = userRequestsScheduling(params.userText);
+      const userAsked =
+        userRequestsScheduling(params.userText) ||
+        (isRescheduleAction && userRequestsRescheduling(params.userText));
       const userConfirmedPriorOffer =
         Boolean(lastAsstDate.matched && lastAsstDate.date) &&
         userConfirmsOfferedSchedule(params.userText);
@@ -2085,13 +2173,15 @@ export async function runAgentOrchestrator(
           lastUserMessage: params.userText,
           scheduleAuthorized: true
         };
-      } else if (!agentOffer && !userAsked) {
+      } else if (isRescheduleAction || (!agentOffer && !userAsked)) {
         logger.info(
-          `[AGENT-ORCH] agendamento bloqueado ticket=${params.ticket.id} — sem oferta do agente nem pedido do cliente`
+          `[AGENT-ORCH] ${isRescheduleAction ? "remarcação" : "agendamento"} bloqueado ticket=${params.ticket.id} — sem data/horário definido`
         );
         const reply = applyAgentOrchestratorGuardrails(
           decision.reply ||
-            "Posso agendar para você. Me envie o dia e o horário (ex.: amanhã às 14h).",
+            (isRescheduleAction
+              ? "Claro! Qual o novo dia e horário que você prefere para remarcar (ex.: amanhã às 14h)?"
+              : "Posso agendar para você. Me envie o dia e o horário (ex.: amanhã às 14h)."),
           {
             lastAssistantText: lastAssistantText(recentMessages),
             missingData: ["date"],

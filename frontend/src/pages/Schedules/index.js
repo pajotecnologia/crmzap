@@ -716,6 +716,30 @@ const Schedules = () => {
     return "outro";
   };
 
+  const eventTooltipAccessor = (event) => {
+    const res = event?.resource;
+    let label = "";
+    if (typeof event?.title === "string") {
+      label = event.title;
+    } else if (res?.kind === "google-calendar") {
+      label = res.summary || res.title || "Google Calendar";
+    } else {
+      label = res?.contact?.name || res?.title || "Agendamento";
+    }
+    if (event?.allDay) {
+      return `${label} (Dia inteiro)`;
+    }
+    const startMoment = event?.start ? moment(event.start) : null;
+    const endMoment = event?.end ? moment(event.end) : null;
+    if (startMoment && startMoment.isValid()) {
+      const range = endMoment && endMoment.isValid() && !endMoment.isSame(startMoment)
+        ? `${startMoment.format("HH:mm")} - ${endMoment.format("HH:mm")}`
+        : startMoment.format("HH:mm");
+      return `${label} (${range})`;
+    }
+    return label;
+  };
+
   const eventPropGetter = (event) => {
     const isDark = muiTheme.palette.type === "dark";
     const s = event?.resource;
@@ -985,6 +1009,7 @@ const Schedules = () => {
                   ]}
                   startAccessor="start"
                   endAccessor="end"
+                  tooltipAccessor={eventTooltipAccessor}
                   eventPropGetter={eventPropGetter}
                   onSelectEvent={handleSelectEvent}
                   onShowMore={handleShowMore}

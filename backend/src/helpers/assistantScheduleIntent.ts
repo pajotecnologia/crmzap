@@ -115,14 +115,16 @@ export function extractConfirmedOfferDateTimeFromAssistant(text: string): {
 
   if (parsedDate.matched && parsedDate.date) {
     if (!chosenTime) return parsedDate;
-    const d = new Date(
-      parsedDate.date.getFullYear(),
-      parsedDate.date.getMonth(),
-      parsedDate.date.getDate(),
-      chosenTime.hours,
-      chosenTime.minutes,
-      0
-    );
+    const ymd = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(parsedDate.date);
+    const iso = `${ymd}T${String(chosenTime.hours).padStart(2, "0")}:${String(
+      chosenTime.minutes
+    ).padStart(2, "0")}:00-03:00`;
+    const d = new Date(iso);
     return { matched: !isNaN(d.getTime()), date: isNaN(d.getTime()) ? null : d };
   }
 
@@ -180,6 +182,51 @@ export function scheduleExecutionAuthorized(params: {
   if (reply) {
     const { matched, date } = userProvidesScheduleDateTime(reply);
     if (matched && date) return true;
+  }
+  return false;
+}
+
+/** Cliente pede para remarcar / transferir um agendamento existente para outra data ou horário. */
+export function userRequestsRescheduling(text: string): boolean {
+  const t = stripDiacritics(text).trim();
+  if (!t || t.length < 4) return false;
+  const patterns = [
+    /\b(remarcar|remarque|remarcacao|reagendar|reagende|reagendamento)\b/,
+    /\b(mudar|alterar|trocar|transferir|passar|adiar|antecipar)\b[^.!?]{0,40}\b(agendamento|horario|data|dia|reuniao|demonstracao|visita|consulta|reserva)\b/,
+    /\b(agendamento|horario|reuniao|demonstracao|visita|consulta)\b[^.!?]{0,30}\b(outro\s+(dia|horario)|outra\s+data|mudar|trocar|alterar|transferir)\b/
+  ];
+  return patterns.some((p) => p.test(t));
+}
+
+/** Cliente pede para cancelar / desmarcar um agendamento existente. */
+export function userRequestsCancelSchedule(text: string): boolean {
+  const t = stripDiacritics(text).trim();
+  if (!t || t.length < 4) return false;
+  if (/\bnao\s+(quero|precisa|preciso)\s+cancelar\b/.test(t)) return false;
+  const patterns = [
+    /\b(cancelar|cancele|cancelamento|desmarcar|desmarque)\b[^.!?]{0,40}\b(agendamento|horario|data|reuniao|demonstracao|demo|visita|consulta|reserva|compromisso)\b/,
+    /\b(agendamento|horario|reuniao|demonstracao|demo|visita|consulta|reserva)\b[^.!?]{0,30}\b(cancelar|cancele|desmarcar|desmarque|excluir|apagar|remover)\b/,
+    /^(quero|preciso|gostaria\s+de|pode|favor|pfv)?\s*(cancelar|desmarcar)(\s+(ele|isso|tudo|agora|por\s+favor))?[!.?]*$/,
+    /\b(nao\s+(vou|posso|consigo)\s+(mais\s+)?(participar|ir|comparecer|fazer))\b[^.!?]{0,40}\b(reuniao|demonstracao|demo|visita|consulta|agendamento|horario)?\b/
+  ];
+  return patterns.some((p) => p.test(t));
+}
+
+export function cancelScheduleExecutionAuthorized(params: {
+  cancelAuthorized?: unknown;
+  customerReply?: unknown;
+  lastUserMessage?: unknown;
+  userTriggerPatterns?: string[];
+}): boolean {
+  if (params.cancelAuthorized === true) return true;
+  const reply = String(params.customerReply ?? params.lastUserMessage ?? "").trim();
+  if (!reply) return false;
+  if (userRequestsCancelSchedule(reply)) return true;
+  if (
+    Array.isArray(params.userTriggerPatterns) &&
+    params.userTriggerPatterns.some((p) => triggerPatternMatches(reply, String(p || "")))
+  ) {
+    return true;
   }
   return false;
 }

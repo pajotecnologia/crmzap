@@ -80,6 +80,59 @@ export const ACTION_PRESET_DEFS: ActionPresetDef[] = [
     ]
   },
   {
+    slug: "remarcaragendamento",
+    name: "Remarcar agendamento",
+    type: "remarcar_agendamento",
+    icon: "CalendarClock",
+    description:
+      "Transfere/altera a data e horário de um agendamento existente do contato no CRM e no Google Agenda sem duplicar.",
+    agentSpeechPrompt:
+      "Claro! Me informe para qual novo dia e horário você gostaria de transferir o seu agendamento.",
+    agentTriggerPatterns: [
+      "vou remarcar seu agendamento",
+      "vou transferir seu agendamento",
+      "vamos alterar a data do agendamento",
+      "para qual novo dia e horário"
+    ],
+    userTriggerPatterns: [
+      "quero remarcar",
+      "preciso remarcar",
+      "reagendar",
+      "mudar o horário",
+      "mudar o dia",
+      "alterar agendamento",
+      "trocar a data",
+      "transferir o agendamento"
+    ],
+    intentSlotSchema: [
+      { name: "date", type: "datetime", required: true, label: "Nova data e horário" }
+    ]
+  },
+  {
+    slug: "cancelaragendamento",
+    name: "Cancelar agendamento",
+    type: "cancelar_agendamento",
+    icon: "Trash2",
+    description:
+      "Cancela e exclui o agendamento existente do contato no CRM e no Google Agenda quando solicitado.",
+    agentSpeechPrompt:
+      "Entendido. Vou cancelar e remover o seu agendamento da nossa agenda agora.",
+    agentTriggerPatterns: [
+      "vou cancelar seu agendamento",
+      "agendamento cancelado",
+      "removido da agenda"
+    ],
+    userTriggerPatterns: [
+      "quero cancelar o agendamento",
+      "cancelar agendamento",
+      "desmarcar",
+      "cancelar reunião",
+      "cancelar demonstração",
+      "não vou poder participar",
+      "pode cancelar"
+    ]
+  },
+  {
     slug: "transferirchamado",
     name: "Transferir chamado",
     type: "transferir",

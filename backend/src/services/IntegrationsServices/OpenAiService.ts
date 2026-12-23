@@ -25,6 +25,12 @@ import { getWbot } from "../../libs/wbot";
 import { getJidOf } from "../WbotServices/getJidOf";
 import ListSettingsServiceOne from "../SettingServices/ListSettingsServiceOne";
 import CreateScheduleService from "../ScheduleServices/CreateService";
+import UpdateScheduleService from "../ScheduleServices/UpdateService";
+import Schedule from "../../models/Schedule";
+import { Op } from "sequelize";
+import { userRequestsRescheduling } from "../../helpers/assistantScheduleIntent";
+import { extractGoogleEventIdFromText } from "../GoogleWorkspaceServices/googleCalendarSyncService";
+import { findCombinedScheduleConflict } from "../../helpers/agendaAvailability";
 import ShowFileService from "../FileServices/ShowService";
 import { getIO } from "../../libs/socket";
 import { format } from "date-fns";
@@ -1450,6 +1456,63 @@ export const tryScheduleMeeting = async (
     bodyMessage,
     pastMessages
   });
+
+  const wantsReschedule =
+    userRequestsRescheduling(bodyMessage) ||
+    (pastMessages || [])
+      .slice(-6)
+      .some((m) => !m.fromMe && userRequestsRescheduling(String(m.body || "")));
+  if (wantsReschedule) {
+    const existing = await Schedule.findOne({
+      where: {
+        companyId: ticket.companyId,
+        status: { [Op.in]: ["PENDENTE", "AGUARDANDO_LEMBRETE"] },
+        [Op.or]: [{ contactId: contact.id }, { ticketId: ticket.id }]
+      },
+      order: [
+        ["sendAt", "ASC"],
+        ["id", "DESC"]
+      ]
+    });
+    if (existing) {
+      const conflict = await findCombinedScheduleConflict(
+        ticket.companyId,
+        when,
+        60,
+        {
+          excludeScheduleId: existing.id,
+          excludeGoogleEventId: extractGoogleEventIdFromText(existing.body)
+        }
+      );
+      if (conflict.conflict) {
+        return { handled: false };
+      }
+      const updated = await UpdateScheduleService({
+        id: existing.id,
+        companyId: ticket.companyId,
+        scheduleData: {
+          body,
+          sendAt: when.toISOString(),
+          contactId: existing.contactId || contact.id,
+          ticketId: ticket.id,
+          userId: existing.userId ?? (ticket.userId || undefined),
+          ticketUserId: existing.ticketUserId ?? (ticket.userId || undefined),
+          queueId: existing.queueId ?? (ticket.queueId || undefined),
+          openTicket: existing.openTicket || "disabled",
+          statusTicket: existing.statusTicket || "closed",
+          whatsappId: existing.whatsappId ?? (ticket.whatsappId || undefined)
+        }
+      });
+      const io = getIO();
+      io.of(String(ticket.companyId)).emit(`company${ticket.companyId}-schedule`, {
+        action: "update",
+        schedule: updated,
+        fromAgent: true
+      });
+      return { handled: true, when };
+    }
+  }
+
   const schedule = await CreateScheduleService({
     body,
     sendAt: when.toISOString(),

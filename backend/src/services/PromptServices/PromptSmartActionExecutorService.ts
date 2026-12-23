@@ -14,6 +14,11 @@ import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import CreateLogTicketService from "../TicketServices/CreateLogTicketService";
 import logger from "../../utils/logger";
 import CreateScheduleService from "../ScheduleServices/CreateService";
+import UpdateScheduleService from "../ScheduleServices/UpdateService";
+import DeleteScheduleService from "../ScheduleServices/DeleteService";
+import Schedule from "../../models/Schedule";
+import { Op } from "sequelize";
+import { extractGoogleEventIdFromText } from "../GoogleWorkspaceServices/googleCalendarSyncService";
 import { getIO } from "../../libs/socket";
 import { format } from "date-fns";
 import {
@@ -45,9 +50,15 @@ import {
   resolveTransferCustomerMessage,
   transferExecutionAuthorized
 } from "../../helpers/assistantTransferIntent";
-import { scheduleExecutionAuthorized } from "../../helpers/assistantScheduleIntent";
+import {
+  cancelScheduleExecutionAuthorized,
+  scheduleExecutionAuthorized,
+  userRequestsCancelSchedule,
+  userRequestsRescheduling
+} from "../../helpers/assistantScheduleIntent";
 import {
   appendScheduleSlotMinutesMarker,
+  extractScheduleSlotMinutesFromBody,
   resolveMeetingSlotMinutes
 } from "../../helpers/meetingSlotDuration";
 import {
@@ -104,6 +115,52 @@ const AGENDA_QUERY_SLUG_ALIASES = [
   "checar_agenda",
   "veragenda"
 ];
+
+const RESCHEDULE_SLUG_ALIASES = [
+  "remarcar",
+  "remarcaragendamento",
+  "remarcar_agendamento",
+  "reagendar",
+  "reagendaragendamento",
+  "reagendar_agendamento",
+  "alteraragendamento",
+  "alterar_agendamento",
+  "transferiragendamento",
+  "transferir_agendamento"
+];
+
+const CANCEL_SCHEDULE_SLUG_ALIASES = [
+  "cancelar",
+  "cancelaragendamento",
+  "cancelar_agendamento",
+  "desmarcar",
+  "desmarcaragendamento",
+  "desmarcar_agendamento",
+  "excluiragendamento",
+  "excluir_agendamento"
+];
+
+function isRescheduleAlias(slug: string): boolean {
+  const s = String(slug || "").toLowerCase().trim();
+  const compact = s.replace(/[_-]/g, "");
+  return (
+    RESCHEDULE_SLUG_ALIASES.includes(s) ||
+    RESCHEDULE_SLUG_ALIASES.includes(compact) ||
+    compact.includes("remarcar") ||
+    compact.includes("reagendar")
+  );
+}
+
+function isCancelScheduleAlias(slug: string): boolean {
+  const s = String(slug || "").toLowerCase().trim();
+  const compact = s.replace(/[_-]/g, "");
+  return (
+    CANCEL_SCHEDULE_SLUG_ALIASES.includes(s) ||
+    CANCEL_SCHEDULE_SLUG_ALIASES.includes(compact) ||
+    compact.includes("cancelaragend") ||
+    compact.includes("desmarcar")
+  );
+}
 
 function isAgendaQueryAlias(slug: string): boolean {
   const s = String(slug || "").toLowerCase().trim();
@@ -196,9 +253,17 @@ function hasActionValue(field: string, variables: Record<string, unknown>, conta
 function missingRequiredFields(
   action: PromptSmartAction,
   variables: Record<string, unknown>,
-  contact: Contact
+  contact: Contact,
+  logicalSlug?: string
 ): string[] {
-  return configuredRequiredFields(action).filter((field) => !hasActionValue(field, variables, contact));
+  const isCancel =
+    isCancelScheduleAlias(logicalSlug || "") ||
+    isCancelScheduleAlias(String(action.slug || "")) ||
+    String(action.type || "").toLowerCase() === "cancelar_agendamento";
+  return configuredRequiredFields(action).filter((field) => {
+    if (isCancel && field === "date") return false;
+    return !hasActionValue(field, variables, contact);
+  });
 }
 
 function normalizePatternList(value: unknown): string[] {
@@ -224,7 +289,7 @@ export async function listPromptSmartActionTools(
   }
   const isInventoryDisabled = !features.inventoryEnabled;
 
-  return actions
+  const enabledTools: PromptSmartActionToolMetadata[] = actions
     .filter((action) => action.enabled !== false)
     .filter((action) => {
       if (isInventoryDisabled) {
@@ -253,6 +318,63 @@ export async function listPromptSmartActionTools(
         }
       };
     });
+
+  // Se o agente já possui "agendamento" habilitado e ainda não cadastrou
+  // presets próprios de remarcar/cancelar no banco, expõe essas ações automaticamente.
+  const activeScheduleAction = actions.find(
+    (a) =>
+      a.enabled !== false &&
+      String(a.type || "").toLowerCase() === "agendamento"
+  );
+  if (activeScheduleAction) {
+    const hasRescheduleRow = actions.some(
+      (a) =>
+        String(a.type || "").toLowerCase() === "remarcar_agendamento" ||
+        isRescheduleAlias(String(a.slug || ""))
+    );
+    const hasCancelRow = actions.some(
+      (a) =>
+        String(a.type || "").toLowerCase() === "cancelar_agendamento" ||
+        isCancelScheduleAlias(String(a.slug || ""))
+    );
+    if (!hasRescheduleRow) {
+      enabledTools.push({
+        id: activeScheduleAction.id,
+        slug: "remarcaragendamento",
+        type: "remarcar_agendamento",
+        name: "Remarcar agendamento",
+        description:
+          "Transfere/altera a data e horário de um agendamento existente do contato no CRM e no Google Agenda sem duplicar.",
+        requiredFields: ["date"],
+        variables:
+          activeScheduleAction.variables && typeof activeScheduleAction.variables === "object"
+            ? (activeScheduleAction.variables as Record<string, unknown>)
+            : {},
+        triggerHints: {
+          agent: ["vou remarcar seu agendamento", "vou transferir seu agendamento"],
+          user: ["quero remarcar", "reagendar", "mudar o horário", "trocar o dia"]
+        }
+      });
+    }
+    if (!hasCancelRow) {
+      enabledTools.push({
+        id: activeScheduleAction.id,
+        slug: "cancelaragendamento",
+        type: "cancelar_agendamento",
+        name: "Cancelar agendamento",
+        description:
+          "Cancela e exclui o agendamento existente do contato no CRM e no Google Agenda quando solicitado.",
+        requiredFields: [],
+        variables: {},
+        triggerHints: {
+          agent: ["vou cancelar seu agendamento", "agendamento cancelado"],
+          user: ["cancelar agendamento", "desmarcar", "quero cancelar"]
+        }
+      });
+    }
+  }
+
+  return enabledTools;
 }
 
 export async function validatePromptSmartActionToolCall(params: {
@@ -289,7 +411,7 @@ export async function validatePromptSmartActionToolCall(params: {
     ...baseVars,
     ...(params.variables && typeof params.variables === "object" ? params.variables : {})
   };
-  const missing = missingRequiredFields(action, mergedVars, params.contact);
+  const missing = missingRequiredFields(action, mergedVars, params.contact, params.actionSlug);
   if (missing.length) {
     return { ok: false, reason: `Campos obrigatórios ausentes: ${missing.join(", ")}.`, missingFields: missing };
   }
@@ -376,6 +498,36 @@ async function resolveSmartActionRow(
     const bySlug = all.find((a) => isAgendaQueryAlias(String(a.slug || "")));
     if (bySlug) return bySlug;
   }
+  if (isRescheduleAlias(trySlug) || isRescheduleAlias(script)) {
+    const all = await PromptSmartAction.findAll({ where: scopeWhere });
+    const exact = all.find(
+      (a) =>
+        String(a.type || "").toLowerCase() === "remarcar_agendamento" ||
+        isRescheduleAlias(String(a.slug || ""))
+    );
+    if (exact) return exact;
+    const baseAg = all.find(
+      (a) =>
+        (a as any).enabled !== false &&
+        String(a.type || "").toLowerCase() === "agendamento"
+    );
+    if (baseAg) return baseAg;
+  }
+  if (isCancelScheduleAlias(trySlug) || isCancelScheduleAlias(script)) {
+    const all = await PromptSmartAction.findAll({ where: scopeWhere });
+    const exact = all.find(
+      (a) =>
+        String(a.type || "").toLowerCase() === "cancelar_agendamento" ||
+        isCancelScheduleAlias(String(a.slug || ""))
+    );
+    if (exact) return exact;
+    const baseAg = all.find(
+      (a) =>
+        (a as any).enabled !== false &&
+        String(a.type || "").toLowerCase() === "agendamento"
+    );
+    if (baseAg) return baseAg;
+  }
   if (isTransferAlias(trySlug) || isTransferAlias(script)) {
     const all = await PromptSmartAction.findAll({ where: scopeWhere });
     if (script) {
@@ -394,6 +546,20 @@ function inferHandlerBranch(action: PromptSmartAction, logicalSlug: string): str
   const t = String(action.type || "").toLowerCase();
   const s = String(action.slug || "").toLowerCase().replace(/[_-]/g, "");
   const log = String(logicalSlug || "").toLowerCase().replace(/[_-]/g, "");
+  if (
+    isRescheduleAlias(log) ||
+    t === "remarcar_agendamento" ||
+    (!log && isRescheduleAlias(s))
+  ) {
+    return "remarcarAgendamento";
+  }
+  if (
+    isCancelScheduleAlias(log) ||
+    t === "cancelar_agendamento" ||
+    (!log && isCancelScheduleAlias(s))
+  ) {
+    return "cancelarAgendamento";
+  }
   if (log === "agendar" || log === "marcarhorario" || log === "marcar_horario") {
     return "agendamento";
   }
@@ -411,7 +577,9 @@ function inferHandlerBranch(action: PromptSmartAction, logicalSlug: string): str
     consultar_agenda: "consultarAgenda",
     ticket: "criarAtividade",
     criar_atividade: "criarAtividade",
-    agendamento: "agendamento"
+    agendamento: "agendamento",
+    remarcar_agendamento: "remarcarAgendamento",
+    cancelar_agendamento: "cancelarAgendamento"
   };
   if (byType[t]) return byType[t];
   if (isAgendaQueryAlias(s) || isAgendaQueryAlias(log)) return "consultarAgenda";
@@ -528,22 +696,41 @@ export async function executeSmartAction(
     if (isInvBranch && !features.inventoryEnabled) {
       return { success: false, message: "" };
     }
-    const isScheduleBranch = branch === "agendamento";
+    const isScheduleBranch = branch === "agendamento" || branch === "remarcarAgendamento";
     if (isScheduleBranch && !scheduleExecutionAuthorized(mergedVars)) {
       logger.info(
-        `[SMART ACTION] agendamento bloqueado — ticket ${ticket.id} (sem data/horário na mensagem ou variáveis)`
+        `[SMART ACTION] ${branch} bloqueado — ticket ${ticket.id} (sem data/horário na mensagem ou variáveis)`
       );
       return {
         success: false,
         message:
-          "Informe dia e horário para o agendamento (ex.: 12/05 às 15h ou amanhã às 10h)."
+          branch === "remarcarAgendamento"
+            ? "Informe o novo dia e horário para remarcar (ex.: 12/05 às 15h ou amanhã às 10h)."
+            : "Informe dia e horário para o agendamento (ex.: 12/05 às 15h ou amanhã às 10h)."
+      };
+    }
+    const userPatterns = Array.isArray((action as any).userTriggerPatterns)
+      ? ((action as any).userTriggerPatterns as unknown[]).map((p) => String(p || ""))
+      : [];
+    if (
+      branch === "cancelarAgendamento" &&
+      !cancelScheduleExecutionAuthorized({
+        cancelAuthorized: mergedVars.cancelAuthorized,
+        customerReply: mergedVars.customerReply,
+        lastUserMessage: mergedVars.lastUserMessage,
+        userTriggerPatterns: userPatterns
+      })
+    ) {
+      logger.info(
+        `[SMART ACTION] cancelarAgendamento bloqueado — ticket ${ticket.id} (sem pedido explícito de cancelamento)`
+      );
+      return {
+        success: false,
+        message: "Para cancelar, me confirme que deseja cancelar o seu agendamento."
       };
     }
     const fromScriptFlow =
       opts?.attendanceFlowStep != null || Boolean(String(opts?.scriptSlug || "").trim());
-    const userPatterns = Array.isArray((action as any).userTriggerPatterns)
-      ? ((action as any).userTriggerPatterns as unknown[]).map((p) => String(p || ""))
-      : [];
     const agentPatterns = Array.isArray((action as any).agentTriggerPatterns)
       ? ((action as any).agentTriggerPatterns as unknown[]).map((p) => String(p || ""))
       : [];
@@ -608,7 +795,7 @@ export async function executeSmartAction(
           "Transferência só é feita quando o agente avisa que vai transferir ou quando o cliente pede atendimento humano."
       };
     }
-    const missing = missingRequiredFields(action, mergedVars, contact);
+    const missing = missingRequiredFields(action, mergedVars, contact, actionSlug);
     if (missing.length) {
       logger.info(
         `[SMART ACTION] campos obrigatórios ausentes action=${action.id} slug=${action.slug} ticket=${ticket.id}: ${missing.join(",")}`
@@ -713,6 +900,12 @@ export async function executeSmartAction(
         break;
       case "agendamento":
         result = await handleAgendamento(ticket, contact, mergedVars);
+        break;
+      case "remarcarAgendamento":
+        result = await handleRemarcarAgendamento(ticket, contact, mergedVars);
+        break;
+      case "cancelarAgendamento":
+        result = await handleCancelarAgendamento(ticket, contact, mergedVars);
         break;
       case "atenderChamado":
         result = await handleAtenderChamado(ticket, contact, mergedVars);
@@ -1421,6 +1614,72 @@ function resolveAgendamentoWhen(variables?: Record<string, unknown>): Date | nul
   return null;
 }
 
+function formatScheduleDateTimeSp(date: Date): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  })
+    .format(date)
+    .replace(",", "");
+}
+
+async function findTargetActiveScheduleForContact(
+  ticket: Ticket,
+  contact: Contact,
+  variables?: Record<string, unknown>
+): Promise<Schedule | null> {
+  const activeStatuses = ["PENDENTE", "AGUARDANDO_LEMBRETE"];
+  const explicitId =
+    variables?.scheduleId != null && Number.isFinite(Number(variables.scheduleId))
+      ? Number(variables.scheduleId)
+      : null;
+
+  if (explicitId != null) {
+    const byId = await Schedule.findOne({
+      where: {
+        id: explicitId,
+        companyId: ticket.companyId,
+        status: { [Op.in]: activeStatuses }
+      }
+    });
+    if (byId) return byId;
+  }
+
+  const orOwners: any[] = [];
+  if (contact?.id != null) orOwners.push({ contactId: contact.id });
+  if (ticket?.id != null) orOwners.push({ ticketId: ticket.id });
+  if (!orOwners.length) return null;
+
+  const rows = await Schedule.findAll({
+    where: {
+      companyId: ticket.companyId,
+      status: { [Op.in]: activeStatuses },
+      [Op.or]: orOwners
+    },
+    order: [
+      ["sendAt", "ASC"],
+      ["id", "DESC"]
+    ],
+    limit: 20
+  });
+  if (!rows.length) return null;
+
+  const cutoffMs = Date.now() - 15 * 60 * 1000;
+  const upcoming = rows.filter((r) => {
+    const t = new Date(r.sendAt as any).getTime();
+    return Number.isFinite(t) && t >= cutoffMs;
+  });
+  const pool = upcoming.length ? upcoming : [...rows].reverse();
+
+  const sameTicket = pool.find((r) => Number(r.ticketId) === Number(ticket.id));
+  return sameTicket || pool[0];
+}
+
 async function handleAgendamento(
   ticket: Ticket,
   contact: Contact,
@@ -1434,6 +1693,19 @@ async function handleAgendamento(
         message:
           "Informe dia e horário para o agendamento (ex.: 12/05 às 15h ou amanhã às 10h)."
       };
+    }
+    const rawReply = String(
+      variables?.customerReply ?? variables?.lastUserMessage ?? ""
+    ).trim();
+    if (
+      variables?.forceNewSchedule !== true &&
+      rawReply &&
+      userRequestsRescheduling(rawReply)
+    ) {
+      const existing = await findTargetActiveScheduleForContact(ticket, contact, variables);
+      if (existing) {
+        return handleRemarcarAgendamento(ticket, contact, variables);
+      }
     }
     const slotMinutes = resolveMeetingSlotMinutes(variables);
     const conflictResult = await findCombinedScheduleConflict(
@@ -1497,7 +1769,8 @@ async function handleAgendamento(
     });
     
     const confirmMessage = variables?.confirmMessage as string;
-    const message = confirmMessage || `Agendamento realizado com sucesso para ${format(date, "dd/MM/yyyy HH:mm")}`;
+    const formattedWhenSp = formatScheduleDateTimeSp(date);
+    const message = confirmMessage || `Agendamento realizado com sucesso para ${formattedWhenSp}`;
     
     return {
       success: true,
@@ -1509,6 +1782,176 @@ async function handleAgendamento(
     return {
       success: false,
       message: "Erro ao criar agendamento"
+    };
+  }
+}
+
+async function handleRemarcarAgendamento(
+  ticket: Ticket,
+  contact: Contact,
+  variables?: Record<string, unknown>
+): Promise<ActionExecutionResult> {
+  try {
+    const newDate = resolveAgendamentoWhen(variables);
+    if (!newDate) {
+      return {
+        success: false,
+        message:
+          "Informe o novo dia e horário para remarcar (ex.: 12/05 às 15h ou amanhã às 10h)."
+      };
+    }
+
+    const existing = await findTargetActiveScheduleForContact(ticket, contact, variables);
+    if (!existing) {
+      return {
+        success: false,
+        message:
+          "Não encontrei nenhum agendamento ativo para remarcar. Se preferir, me confirme que deseja criar um novo agendamento para essa data."
+      };
+    }
+
+    const existingDuration = extractScheduleSlotMinutesFromBody(existing.body);
+    const slotMinutes = existingDuration || resolveMeetingSlotMinutes(variables);
+    const existingGoogleEventId = extractGoogleEventIdFromText(existing.body);
+
+    const conflictResult = await findCombinedScheduleConflict(
+      ticket.companyId,
+      newDate,
+      slotMinutes,
+      {
+        excludeScheduleId: existing.id,
+        excludeGoogleEventId: existingGoogleEventId
+      }
+    );
+    if (conflictResult.conflict) {
+      return {
+        success: false,
+        message:
+          "Esse novo horário já está ocupado no calendário. Envie outro dia ou horário disponível.",
+        data: {
+          conflictSource: conflictResult.source,
+          conflictSummary: conflictResult.summary
+        }
+      };
+    }
+
+    const previousDate = new Date(existing.sendAt as any);
+    const previousWhenSp = !isNaN(previousDate.getTime())
+      ? formatScheduleDateTimeSp(previousDate)
+      : "";
+    const newWhenSp = formatScheduleDateTimeSp(newDate);
+
+    const pastMessages = await Message.findAll({
+      where: { ticketId: ticket.id },
+      order: [["createdAt", "ASC"]],
+      limit: 200
+    });
+    const updatedBody = appendScheduleSlotMinutesMarker(
+      `Reserva (Remarcado de ${previousWhenSp || "data anterior"} para ${newWhenSp}) — ${
+        contact.name || "Contato"
+      } (ticket #${ticket.id})\n\nResumo do histórico recente:\n${pastMessages
+        .map((m) => `${m.fromMe ? "Atendente/IA" : "Cliente"}: ${m.body}`)
+        .join("\n")}`,
+      slotMinutes
+    );
+
+    const updated = await UpdateScheduleService({
+      id: existing.id,
+      companyId: ticket.companyId,
+      scheduleData: {
+        body: updatedBody,
+        sendAt: newDate.toISOString(),
+        contactId: existing.contactId || contact.id,
+        ticketId: ticket.id,
+        userId: existing.userId ?? (ticket.userId || undefined),
+        ticketUserId: existing.ticketUserId ?? (ticket.userId || undefined),
+        queueId: existing.queueId ?? (ticket.queueId || undefined),
+        openTicket: existing.openTicket || "disabled",
+        statusTicket: existing.statusTicket || "closed",
+        whatsappId: existing.whatsappId ?? (ticket.whatsappId || undefined)
+      }
+    });
+
+    const io = getIO();
+    io.of(String(ticket.companyId)).emit(`company${ticket.companyId}-schedule`, {
+      action: "update",
+      schedule: updated,
+      fromAgent: true
+    });
+
+    await CreateLogTicketService({
+      userId: null,
+      ticketId: ticket.id,
+      type: "agendamento_remarcado"
+    });
+
+    const message = previousWhenSp
+      ? `Agendamento remarcado com sucesso de ${previousWhenSp} para ${newWhenSp}.`
+      : `Agendamento remarcado com sucesso para ${newWhenSp}.`;
+
+    return {
+      success: true,
+      message,
+      data: updated
+    };
+  } catch (error) {
+    logger.error("[SMART ACTION] Erro ao remarcar agendamento:", error);
+    return {
+      success: false,
+      message: "Erro ao remarcar o agendamento"
+    };
+  }
+}
+
+async function handleCancelarAgendamento(
+  ticket: Ticket,
+  contact: Contact,
+  variables?: Record<string, unknown>
+): Promise<ActionExecutionResult> {
+  try {
+    const existing = await findTargetActiveScheduleForContact(ticket, contact, variables);
+    if (!existing) {
+      return {
+        success: false,
+        message: "Não encontrei nenhum agendamento ativo para cancelar."
+      };
+    }
+
+    const previousDate = new Date(existing.sendAt as any);
+    const previousWhenSp = !isNaN(previousDate.getTime())
+      ? formatScheduleDateTimeSp(previousDate)
+      : "";
+    const deletedId = existing.id;
+
+    await DeleteScheduleService(deletedId, ticket.companyId);
+
+    const io = getIO();
+    io.of(String(ticket.companyId)).emit(`company${ticket.companyId}-schedule`, {
+      action: "delete",
+      scheduleId: deletedId,
+      fromAgent: true
+    });
+
+    await CreateLogTicketService({
+      userId: null,
+      ticketId: ticket.id,
+      type: "agendamento_cancelado"
+    });
+
+    const message = previousWhenSp
+      ? `Agendamento de ${previousWhenSp} cancelado e removido da agenda com sucesso.`
+      : "Agendamento cancelado e removido da agenda com sucesso.";
+
+    return {
+      success: true,
+      message,
+      data: { id: deletedId, cancelledAt: previousWhenSp || null }
+    };
+  } catch (error) {
+    logger.error("[SMART ACTION] Erro ao cancelar agendamento:", error);
+    return {
+      success: false,
+      message: "Erro ao cancelar o agendamento"
     };
   }
 }

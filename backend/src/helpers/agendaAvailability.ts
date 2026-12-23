@@ -213,10 +213,19 @@ export function parseGoogleEventInterval(ev: GoogleCalendarEventDto): BusyInterv
 export async function findCombinedScheduleConflict(
   companyId: number,
   at: Date,
-  slotMinutes?: unknown
+  slotMinutes?: unknown,
+  opts?: {
+    excludeScheduleId?: number;
+    excludeGoogleEventId?: string | null;
+  }
 ): Promise<CombinedConflictResult> {
   const dur = normalizeSlotMinutes(slotMinutes, 30);
-  const crmConflict = await findConflictingScheduleSlot(companyId, at, dur);
+  const crmConflict = await findConflictingScheduleSlot(
+    companyId,
+    at,
+    dur,
+    opts?.excludeScheduleId
+  );
   if (crmConflict) {
     const sendAtRaw = crmConflict.getDataValue("sendAt") as Date | string | undefined;
     return {
@@ -231,6 +240,7 @@ export async function findCombinedScheduleConflict(
   const reqEnd = reqStart + dur * 60 * 1000;
   const searchMin = new Date(reqStart - 24 * 60 * 60 * 1000).toISOString();
   const searchMax = new Date(reqEnd + 24 * 60 * 60 * 1000).toISOString();
+  const excludeGcalId = String(opts?.excludeGoogleEventId || "").trim();
 
   try {
     const gcal = await listGoogleCalendarEventsForCompany({
@@ -241,6 +251,9 @@ export async function findCombinedScheduleConflict(
     });
     if (gcal.connected && Array.isArray(gcal.events)) {
       for (const ev of gcal.events) {
+        if (excludeGcalId && String(ev.id || "").trim() === excludeGcalId) {
+          continue;
+        }
         const interval = parseGoogleEventInterval(ev);
         if (!interval) continue;
         if (intervalsOverlap(reqStart, reqEnd, interval.startMs, interval.endMs)) {

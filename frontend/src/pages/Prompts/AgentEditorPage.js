@@ -582,6 +582,55 @@ const ACTION_PRESET_DEFS = [
     ]
   },
   {
+    type: "remarcar_agendamento",
+    name: "Remarcar agendamento",
+    slug: "remarcaragendamento",
+    Icon: CalendarClock,
+    color: "#0ea5e9",
+    hint: "Transferir dia/hora",
+    agentTriggerPatterns: [
+      "vou remarcar seu agendamento",
+      "vou transferir seu agendamento",
+      "vamos alterar a data do agendamento",
+      "para qual novo dia e horário"
+    ],
+    userTriggerPatterns: [
+      "quero remarcar",
+      "preciso remarcar",
+      "reagendar",
+      "mudar o horário",
+      "mudar o dia",
+      "alterar agendamento",
+      "trocar a data",
+      "transferir o agendamento"
+    ],
+    intentSlotSchema: [
+      { name: "date", type: "datetime", required: true, label: "Nova data e horário" }
+    ]
+  },
+  {
+    type: "cancelar_agendamento",
+    name: "Cancelar agendamento",
+    slug: "cancelaragendamento",
+    Icon: Trash2,
+    color: "#ef4444",
+    hint: "Excluir agendamento",
+    agentTriggerPatterns: [
+      "vou cancelar seu agendamento",
+      "agendamento cancelado",
+      "removido da agenda"
+    ],
+    userTriggerPatterns: [
+      "quero cancelar o agendamento",
+      "cancelar agendamento",
+      "desmarcar",
+      "cancelar reunião",
+      "cancelar demonstração",
+      "não vou poder participar",
+      "pode cancelar"
+    ]
+  },
+  {
     type: "ticket",
     name: "Criar atividade",
     slug: "criarAtividade",

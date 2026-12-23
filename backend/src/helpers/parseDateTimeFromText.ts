@@ -43,6 +43,42 @@ export function parseImplicitPeriodTimeFromText(text: string): { hours: number; 
   return null;
 }
 
+const SP_TZ = "America/Sao_Paulo";
+const SP_OFFSET = "-03:00";
+
+function getNowPartsInSaoPaulo(now = new Date()): {
+  year: number;
+  month: number;
+  day: number;
+  dow: number;
+} {
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: SP_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(now);
+  const [y, m, d] = ymd.split("-").map((n) => parseInt(n, 10));
+  const noon = new Date(`${ymd}T12:00:00${SP_OFFSET}`);
+  return {
+    year: y,
+    month: m,
+    day: d,
+    dow: noon.getUTCDay()
+  };
+}
+
+function buildSaoPauloDate(
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number
+): Date {
+  const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00${SP_OFFSET}`;
+  return new Date(iso);
+}
+
 export function parseDateTimeFromText(text: string): { date: Date | null; matched: boolean } {
   const t = String(text || "")
     .toLowerCase()
@@ -50,26 +86,29 @@ export function parseDateTimeFromText(text: string): { date: Date | null; matche
     .replace(/\p{M}/gu, "");
   if (!t.trim()) return { date: null, matched: false };
 
-  const now = new Date();
-  let year = now.getFullYear();
-  let month = now.getMonth() + 1;
-  let day = now.getDate();
+  const nowSp = getNowPartsInSaoPaulo();
+  let year = nowSp.year;
+  let month = nowSp.month;
+  let day = nowSp.day;
   let foundDate = false;
 
   const dateMatch = t.match(/\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/);
   if (dateMatch) {
     day = parseInt(dateMatch[1], 10);
     month = parseInt(dateMatch[2], 10);
-    year = dateMatch[3] ? parseInt(dateMatch[3], 10) : now.getFullYear();
+    year = dateMatch[3] ? parseInt(dateMatch[3], 10) : nowSp.year;
     if (year < 100) year += 2000;
     foundDate = true;
   } else if (/\b(hoje)\b/.test(t)) {
     foundDate = true;
   } else if (/\b(amanha)\b/.test(t)) {
-    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    day = tomorrow.getDate();
-    month = tomorrow.getMonth() + 1;
-    year = tomorrow.getFullYear();
+    const tomorrow = new Date(
+      Date.UTC(nowSp.year, nowSp.month - 1, nowSp.day + 1, 15, 0, 0)
+    );
+    const tSp = getNowPartsInSaoPaulo(tomorrow);
+    day = tSp.day;
+    month = tSp.month;
+    year = tSp.year;
     foundDate = true;
   } else {
     const weekMap: Record<string, number> = {
@@ -89,24 +128,27 @@ export function parseDateTimeFromText(text: string): { date: Date | null; matche
     const weekdayMatch = Object.keys(weekMap).find(k => new RegExp(`\\b${k}\\b`).test(t));
     if (weekdayMatch) {
       const targetDow = weekMap[weekdayMatch];
-      const currentDow = now.getDay();
+      const currentDow = nowSp.dow;
       let delta = (targetDow - currentDow + 7) % 7;
       if (delta === 0) delta = 7;
-      const nextDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + delta);
-      day = nextDate.getDate();
-      month = nextDate.getMonth() + 1;
-      year = nextDate.getFullYear();
+      const nextUtc = new Date(
+        Date.UTC(nowSp.year, nowSp.month - 1, nowSp.day + delta, 15, 0, 0)
+      );
+      const nSp = getNowPartsInSaoPaulo(nextUtc);
+      day = nSp.day;
+      month = nSp.month;
+      year = nSp.year;
       foundDate = true;
     }
   }
 
-  /** Só horário (ex.: "às 15h", "14:30") — assume o dia de hoje no fuso local. */
+  /** Só horário (ex.: "às 15h", "14:30") — assume o dia de hoje em America/Sao_Paulo. */
   if (!foundDate) {
     const onlyTime = parseTimeFromText(t);
     if (onlyTime) {
-      day = now.getDate();
-      month = now.getMonth() + 1;
-      year = now.getFullYear();
+      day = nowSp.day;
+      month = nowSp.month;
+      year = nowSp.year;
       foundDate = true;
     }
   }
@@ -115,6 +157,6 @@ export function parseDateTimeFromText(text: string): { date: Date | null; matche
   const parsedTime = parseTimeFromText(t) || parseImplicitPeriodTimeFromText(t);
   const hours = parsedTime?.hours ?? 9;
   const minutes = parsedTime?.minutes ?? 0;
-  const dt = new Date(year, month - 1, day, hours, minutes, 0);
+  const dt = buildSaoPauloDate(year, month, day, hours, minutes);
   return { date: isNaN(dt.getTime()) ? null : dt, matched: true };
 }

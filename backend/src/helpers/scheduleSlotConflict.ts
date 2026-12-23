@@ -19,11 +19,16 @@ function intervalOverlap(a0: number, a1: number, b0: number, b1: number): boolea
 export async function findConflictingScheduleSlot(
   companyId: number,
   at: Date,
-  slotMinutes?: unknown
+  slotMinutes?: unknown,
+  excludeScheduleId?: number
 ): Promise<Schedule | null> {
   const dur = parseSlotMinutes(slotMinutes);
   const reqStart = at.getTime();
   const reqEnd = reqStart + dur * 60 * 1000;
+  const excludeIdNum =
+    excludeScheduleId != null && Number.isFinite(Number(excludeScheduleId))
+      ? Number(excludeScheduleId)
+      : null;
 
   const rows = await Schedule.findAll({
     where: {
@@ -34,6 +39,7 @@ export async function findConflictingScheduleSlot(
   });
 
   for (const row of rows) {
+    if (excludeIdNum != null && Number(row.id) === excludeIdNum) continue;
     const raw = row.getDataValue("sendAt") as Date | string | null | undefined;
     if (raw == null) continue;
     const ex = raw instanceof Date ? raw : new Date(raw);
