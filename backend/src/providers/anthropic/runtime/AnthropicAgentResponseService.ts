@@ -55,8 +55,17 @@ export async function createAnthropicAgentResponse(params: {
       const turns: { role: "user" | "assistant"; content: string }[] = [];
       for (const m of nonSystem) {
         const role = m.role === "assistant" ? "assistant" : "user";
-        if (!String(m.content || "").trim()) continue;
-        turns.push({ role, content: String(m.content) });
+        const content = String(m.content || "").trim();
+        if (!content) continue;
+        const prev = turns[turns.length - 1];
+        if (prev && prev.role === role) {
+          prev.content = `${prev.content}\n\n${content}`;
+        } else {
+          turns.push({ role, content });
+        }
+      }
+      while (turns.length > 0 && turns[0].role !== "user") {
+        turns.shift();
       }
       if (!turns.length) {
         turns.push({ role: "user", content: "ok" });

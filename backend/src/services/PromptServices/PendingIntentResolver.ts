@@ -333,6 +333,9 @@ async function tryInboundScheduleResolution(
           remainingIntents: remaining
         };
       }
+      logger.info(
+        `[PendingIntentResolver] agendamento não concluiu ticket=${ticket.id}: ${result.message || "(sem mensagem)"}`
+      );
     } catch (e) {
       logger.warn("[PendingIntentResolver] agendamento inbound falhou:", e as any);
     }

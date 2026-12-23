@@ -5448,6 +5448,12 @@ ${WHATSAPP_AGENT_AGGREGATED_DOCUMENT_BRIDGE}
     }
   }
 
+  if (!connectionAgentReplySent(ticket)) {
+    logger.warn(
+      `[AI-CONNECTION] handleOpenAi terminou sem envio ao WhatsApp ticket=${ticket.id} promptId=${prompt?.id} provider=${(prompt as any)?.__llmProvider || "openai"} isBot=${ticket.isBot} status=${ticket.status}`
+    );
+  }
+
   return connectionAgentReplySent(ticket);
 };
 

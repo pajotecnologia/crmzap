@@ -35,18 +35,45 @@ export type GeminiGenerateResult = {
 function buildHistory(
   messages: Array<{ role: string; content: string }>
 ): { history: Content[]; lastUserText: string } {
-  const history = messages
-    .filter((m) => m.role !== "system")
+  const mapped = messages
+    .filter((m) => m.role !== "system" && String(m.content || "").trim().length > 0)
     .map((m) => ({
       role: m.role === "assistant" ? ("model" as const) : ("user" as const),
-      parts: [{ text: String(m.content || "") }] as Part[]
+      text: String(m.content || "").trim()
     }));
 
-  const lastUserIdx = [...history].map((h) => h.role).lastIndexOf("user");
-  const lastUser = lastUserIdx >= 0 ? history[lastUserIdx] : null;
-  const prior = lastUserIdx >= 0 ? history.slice(0, lastUserIdx) : history.slice(0, -1);
-  const userText = lastUser?.parts?.[0]?.text || "Olá";
-  return { history: prior, lastUserText: userText };
+  const lastUserIdx = mapped.map((h) => h.role).lastIndexOf("user");
+  let lastUserText = lastUserIdx >= 0 ? mapped[lastUserIdx].text : "Olá";
+  const rawPrior = lastUserIdx >= 0 ? mapped.slice(0, lastUserIdx) : [];
+
+  // Coalesce turnos consecutivos do mesmo papel e garante que o histórico comece com 'user'.
+  const coalesced: Array<{ role: "user" | "model"; text: string }> = [];
+  for (const item of rawPrior) {
+    const prev = coalesced[coalesced.length - 1];
+    if (prev && prev.role === item.role) {
+      prev.text = `${prev.text}\n\n${item.text}`;
+    } else {
+      coalesced.push({ role: item.role, text: item.text });
+    }
+  }
+
+  while (coalesced.length > 0 && coalesced[0].role !== "user") {
+    coalesced.shift();
+  }
+
+  if (coalesced.length > 0 && coalesced[coalesced.length - 1].role === "user") {
+    const trailingUser = coalesced.pop()!;
+    if (trailingUser.text && trailingUser.text !== lastUserText) {
+      lastUserText = `${trailingUser.text}\n\n${lastUserText}`;
+    }
+  }
+
+  const prior: Content[] = coalesced.map((item) => ({
+    role: item.role,
+    parts: [{ text: item.text }] as Part[]
+  }));
+
+  return { history: prior, lastUserText };
 }
 
 function buildSystemInstruction(

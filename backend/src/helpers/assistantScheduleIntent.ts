@@ -53,14 +53,17 @@ export function assistantTextImpliesSchedulingOffer(text: string): boolean {
   return patterns.some((p) => p.test(t));
 }
 
-/** Cliente confirma uma oferta de agendamento feita pelo agente ("sim", "pode confirmar", "fechado"). */
+/** Cliente confirma uma oferta de agendamento feita pelo agente ("sim", "gostaria sim", "pode confirmar", "fechado"). */
 export function userConfirmsOfferedSchedule(text: string): boolean {
   const raw = String(text || "").replace(/\u200e/g, "").trim();
-  if (!raw || raw.length > 60) return false;
+  if (!raw || raw.length > 80) return false;
   if (userExpressesSoftDeclineOrDeferral(raw)) return false;
-  const t = stripDiacritics(raw).replace(/[!.,?]+$/g, "").trim();
+  const t = stripDiacritics(raw)
+    .replace(/[!.,?]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!t || /\bnao\b/.test(t)) return false;
-  return /^(sim|s|ok|okay|pode|pode\s+ser|pode\s+confirmar|pode\s+marcar|pode\s+agendar|claro|com\s+certeza|certo|confirmo|confirmado|fechado|combinado|beleza|blz|perfeito|isso|isso\s+mesmo|quero\s+sim|bora|ta\s+bom|tudo\s+bem)$/i.test(
+  return /^(?:sim|s|ok|okay|pode|pode\s+ser|pode\s+sim|pode\s+confirmar|pode\s+marcar|pode\s+agendar|pode\s+fazer|claro|claro\s+que\s+sim|com\s+certeza|certo|confirmo|confirma|confirmado|fechado|combinado|beleza|blz|perfeito|isso|isso\s+mesmo|quero|quero\s+sim|gostaria|gostaria\s+sim|sim\s*,?\s*gostaria|sim\s*,?\s*quero|sim\s*,?\s*pode(?:\s+(?:ser|confirmar|marcar|agendar))?|sim\s*,?\s*por\s+favor|por\s+favor|bora|vamos|ta\s+bom|tudo\s+bem|manda\s+ver|show|top)(?:\s+sim|\s+por\s+favor)?$/i.test(
     t
   );
 }
