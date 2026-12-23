@@ -18,6 +18,7 @@ import SwapHorizOutlinedIcon from "@material-ui/icons/SwapHorizOutlined";
 import AccountBalanceWalletOutlined from "@mui/icons-material/AccountBalanceWalletOutlined";
 import MoreVertRounded from "@material-ui/icons/MoreVertRounded";
 import PersonOutlineRounded from "@material-ui/icons/PersonOutlineRounded";
+import { GitBranch, Check } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 
 import { i18n } from "../../translate/i18n";
@@ -289,6 +290,10 @@ const TicketActionButtonsCustom = ({
 
   const [anchorEl, setAnchorEl] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [queueMenuAnchorEl, setQueueMenuAnchorEl] = useState(null);
+  const [quickQueues, setQuickQueues] = useState([]);
+  const [quickQueuesLoading, setQuickQueuesLoading] = useState(false);
+  const [assigningQueueId, setAssigningQueueId] = useState(null);
 
   const [showTestButton, setShowTestButton] = useState(false);
   const [exportedToPDF, setExportedToPDF] = useState(false);
@@ -1006,6 +1011,68 @@ const TicketActionButtonsCustom = ({
     }
   };
 
+  const handleOpenQuickQueueMenu = async (event) => {
+    setQueueMenuAnchorEl(event.currentTarget);
+    setQuickQueuesLoading(true);
+    try {
+      const { data } = await api.get("/queue");
+      if (isMounted.current) {
+        setQuickQueues(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      toastError(err);
+    } finally {
+      if (isMounted.current) {
+        setQuickQueuesLoading(false);
+      }
+    }
+  };
+
+  const handleCloseQuickQueueMenu = () => {
+    setQueueMenuAnchorEl(null);
+  };
+
+  const handleAssignQuickQueue = async (targetQueue) => {
+    if (!ticket?.id || assigningQueueId != null) return;
+    setAssigningQueueId(targetQueue ? targetQueue.id : "clear");
+    try {
+      const isFollowUpQueue = Boolean(targetQueue?.followUpEnabled);
+      const payload = targetQueue
+        ? {
+            queueId: targetQueue.id,
+            userId: isFollowUpQueue ? null : ticket.userId ?? null,
+            status: isFollowUpQueue
+              ? "pending"
+              : ticket.status === "closed"
+                ? "open"
+                : ticket.status,
+            isTransfered: true,
+          }
+        : {
+            queueId: null,
+            userId: ticket.userId ?? null,
+            status: ticket.status,
+            isTransfered: true,
+          };
+
+      await api.put(`/tickets/${ticket.id}`, payload);
+      toast.success(
+        targetQueue
+          ? isFollowUpQueue
+            ? `Fila "${targetQueue.name}" atribuída (Follow-up IA ativo).`
+            : `Fila "${targetQueue.name}" atribuída ao contato.`
+          : "Fila removida do atendimento."
+      );
+      handleCloseQuickQueueMenu();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      if (isMounted.current) {
+        setAssigningQueueId(null);
+      }
+    }
+  };
+
   // Tooltip dinâmico para copiar telefone
   const getCopyPhoneTooltip = () => {
     const usePrefixWhenCopy = localStorage.getItem('usePrefixWhenCopy') === 'true';
@@ -1090,6 +1157,109 @@ const TicketActionButtonsCustom = ({
             <Phone />
           </IconButton>
         )}
+        {ticket?.id && ticket.status !== "closed" && (
+          <Tooltip
+            title={
+              ticket?.queue?.name
+                ? `Atribuir fila (atual: ${ticket.queue.name})`
+                : "Atribuir fila ao contato"
+            }
+          >
+            <IconButton
+              aria-label="Atribuir fila ao contato"
+              aria-controls="quick-queue-assign-menu"
+              aria-haspopup="true"
+              onClick={handleOpenQuickQueueMenu}
+              color="inherit"
+              style={{
+                padding: 6,
+                position: "relative",
+                color: ticket?.queue?.color || "inherit",
+              }}
+            >
+              <GitBranch size={18} strokeWidth={2} />
+            </IconButton>
+          </Tooltip>
+        )}
+        <Menu
+          id="quick-queue-assign-menu"
+          anchorEl={queueMenuAnchorEl}
+          getContentAnchorEl={null}
+          anchorOrigin={{
+            vertical: "bottom",
+            horizontal: "right",
+          }}
+          transformOrigin={{
+            vertical: "top",
+            horizontal: "right",
+          }}
+          open={Boolean(queueMenuAnchorEl)}
+          onClose={handleCloseQuickQueueMenu}
+        >
+          {quickQueuesLoading ? (
+            <MenuItem disabled>
+              <CircularProgress size={16} style={{ marginRight: 8 }} />
+              Carregando filas...
+            </MenuItem>
+          ) : quickQueues.length === 0 ? (
+            <MenuItem disabled>Nenhuma fila cadastrada</MenuItem>
+          ) : (
+            quickQueues.map((q) => {
+              const isSelected = Number(ticket?.queueId) === Number(q.id);
+              const isBusy = assigningQueueId === q.id;
+              return (
+                <MenuItem
+                  key={q.id}
+                  selected={isSelected}
+                  disabled={assigningQueueId !== null}
+                  onClick={() => handleAssignQuickQueue(q)}
+                  style={{ minWidth: 210, gap: 8 }}
+                >
+                  <span
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: "50%",
+                      backgroundColor: q.color || "#6366f1",
+                      flexShrink: 0,
+                      display: "inline-block",
+                    }}
+                  />
+                  <span style={{ flex: 1, fontSize: 13 }}>{q.name}</span>
+                  {q.followUpEnabled && (
+                    <span
+                      style={{
+                        fontSize: 10,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        backgroundColor: "rgba(99, 102, 241, 0.14)",
+                        color: "#6366f1",
+                        fontWeight: 600,
+                      }}
+                    >
+                      IA Follow-up
+                    </span>
+                  )}
+                  {isBusy ? (
+                    <CircularProgress size={14} />
+                  ) : isSelected ? (
+                    <Check size={15} />
+                  ) : null}
+                </MenuItem>
+              );
+            })
+          )}
+          {ticket?.queueId ? <Divider /> : null}
+          {ticket?.queueId ? (
+            <MenuItem
+              disabled={assigningQueueId !== null}
+              onClick={() => handleAssignQuickQueue(null)}
+              style={{ fontSize: 13, opacity: 0.8 }}
+            >
+              Remover fila atual
+            </MenuItem>
+          ) : null}
+        </Menu>
         {ticket.status === "closed" && (
           <ButtonWithSpinner
             loading={loading}

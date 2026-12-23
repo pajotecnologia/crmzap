@@ -39,8 +39,8 @@ const useStyles = makeStyles((theme) => ({
   drawerPaper: {
     display: "flex",
     flexDirection: "column",
-    width: 420,
-    maxWidth: "100%",
+    width: 480,
+    maxWidth: "96vw",
     borderRadius: 14,
     height: "calc(100% - 32px)",
     marginTop: 16,
@@ -60,6 +60,7 @@ const useStyles = makeStyles((theme) => ({
     alignItems: "center",
     justifyContent: "space-between",
     padding: "16px 20px",
+    flexShrink: 0,
     borderBottom:
       theme.palette.type === "dark"
         ? "1px solid rgba(255,255,255,0.06)"
@@ -74,9 +75,16 @@ const useStyles = makeStyles((theme) => ({
     padding: "16px 20px",
     overflowY: "auto",
     flex: 1,
+    minHeight: 0,
+    display: "block",
+  },
+  contentStack: {
     display: "flex",
     flexDirection: "column",
-    gap: 12,
+    gap: 14,
+    "& > *": {
+      flexShrink: 0,
+    },
   },
   row2: {
     display: "grid",
@@ -100,6 +108,7 @@ const useStyles = makeStyles((theme) => ({
     color: theme.palette.text.secondary,
   },
   footer: {
+    flexShrink: 0,
     borderTop:
       theme.palette.type === "dark"
         ? "1px solid rgba(255,255,255,0.06)"
@@ -119,7 +128,7 @@ const useStyles = makeStyles((theme) => ({
     marginTop: -12,
     marginLeft: -12,
   },
-  form: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 },
+  form: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "hidden" },
 }));
 
 const QueueSchema = Yup.object().shape({
@@ -338,6 +347,7 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
           {({ setFieldValue, touched, errors, isSubmitting, values }) => (
             <Form className={classes.form}>
               <Box className={classes.content}>
+                <Box className={classes.contentStack}>
                 <div className={classes.row2}>
                   <Field
                     as={TextField}
@@ -407,15 +417,15 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
                     <ExpandMore fontSize="small" />
                   )}
                 </div>
-                <Collapse in={followUpOpen || values.followUpEnabled}>
+                <Collapse in={followUpOpen || values.followUpEnabled} style={{ flexShrink: 0 }}>
                   <Box
                     style={{
                       border: "1px solid rgba(99, 102, 241, 0.25)",
                       borderRadius: 10,
-                      padding: 12,
+                      padding: 14,
                       display: "flex",
                       flexDirection: "column",
-                      gap: 10,
+                      gap: 12,
                       marginBottom: 4,
                     }}
                   >
@@ -440,12 +450,13 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
                     {values.followUpEnabled && (
                       <>
                         <FormControl variant="outlined" size="small" fullWidth>
-                          <InputLabel id="queue-followup-prompt-label">
+                          <InputLabel id="queue-followup-prompt-label" shrink>
                             Agente IA desta fila
                           </InputLabel>
                           <Select
                             labelId="queue-followup-prompt-label"
                             label="Agente IA desta fila"
+                            displayEmpty
                             value={values.followUpPromptId ?? ""}
                             onChange={(e) => setFieldValue("followUpPromptId", e.target.value)}
                           >
@@ -461,7 +472,7 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
                         </FormControl>
 
                         <FormControl variant="outlined" size="small" fullWidth>
-                          <InputLabel id="queue-followup-trigger-label">
+                          <InputLabel id="queue-followup-trigger-label" shrink>
                             Quando enviar
                           </InputLabel>
                           <Select
@@ -579,7 +590,7 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
                   <span className={classes.sectionLabel}>{i18n.t("queueModal.form.rotate")}</span>
                   {routerOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
                 </div>
-                <Collapse in={routerOpen}>
+                <Collapse in={routerOpen} style={{ flexShrink: 0 }}>
                   <FormControlLabel
                     control={
                       <Field
@@ -649,6 +660,7 @@ const QueueModal = ({ open, onClose, queueId, onEdit }) => {
                 )}
                   </>
                 )}
+                </Box>
               </Box>
               <Box className={classes.footer}>
                 <Button onClick={handleClose} disabled={isSubmitting} style={{ textTransform: "none" }}>
